@@ -27,6 +27,7 @@ export {
   type ApproveManagerPin,
 } from "./manager-pin.js";
 export { CreateBranchSchema, type CreateBranch, UpdateBranchSchema, type UpdateBranch, BranchSchema, type Branch } from "./branches.js";
+export { SetQrOrderActorSchema, type SetQrOrderActor, BranchQrSettingsSchema, type BranchQrSettings } from "./branch-qr-settings.js";
 export {
   DeviceTypeSchema,
   type DeviceType,
@@ -869,3 +870,27 @@ export {
   DeliveryDetailsSchema,
   type DeliveryDetails,
 } from "./delivery.js";
+export {
+  QrTableSchema,
+  type QrTable,
+  PublicModifierOptionSchema,
+  type PublicModifierOption,
+  PublicModifierGroupSchema,
+  type PublicModifierGroup,
+  PublicMenuVariantSchema,
+  type PublicMenuVariant,
+  PublicMenuProductSchema,
+  type PublicMenuProduct,
+  PublicMenuCategorySchema,
+  type PublicMenuCategory,
+  PublicMenuSchema,
+  type PublicMenu,
+  PlaceQrOrderItemSchema,
+  type PlaceQrOrderItem,
+  PlaceQrOrderSchema,
+  type PlaceQrOrder,
+  QrOrderConfirmationItemSchema,
+  type QrOrderConfirmationItem,
+  QrOrderConfirmationSchema,
+  type QrOrderConfirmation,
+} from "./qr-ordering.js";

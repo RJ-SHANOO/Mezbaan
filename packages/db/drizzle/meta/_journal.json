@@ -505,6 +505,13 @@
       "when": 1795631024223,
       "tag": "0071_numerous_luke_cage",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795689800567,
+      "tag": "0072_mixed_liz_osborn",
+      "breakpoints": true
     }
   ]
 }

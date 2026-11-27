@@ -71,6 +71,15 @@ export class SyncSnapshotService {
     return { restaurantId, branches, staff, menu };
   }
 
+  /** P4-01: the same cached, priced menu computation `buildSnapshot` uses
+   * internally, exposed directly for a live public JSON API that has no
+   * use for the outer signed-snapshot envelope (that's for an offline
+   * terminal to verify integrity of a pulled file; a public menu request
+   * is already over authenticated HTTPS and never persisted). */
+  async getMenu(restaurantId: string, branchId: string): Promise<SnapshotMenu> {
+    return this.loadMenu(restaurantId, branchId);
+  }
+
   /** P2-43: the expensive half — a full catalog read plus an N+1-shaped
    * price-resolution loop over every product/variant/modifier-option
    * across all three order types — is skipped entirely on a cache hit.

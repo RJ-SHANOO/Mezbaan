@@ -1,5 +1,6 @@
 export { restaurants } from "./restaurants.js";
 export { branches } from "./branches.js";
+export { branchQrSettings } from "./branch-qr-settings.js";
 export { roles } from "./roles.js";
 export { permissions } from "./permissions.js";
 export { rolePermissions } from "./role-permissions.js";

@@ -70,6 +70,14 @@ export {
 export { BranchesController } from "./branches.controller.js";
 export { BranchesModule } from "./branches.module.js";
 export {
+  BranchQrSettingsService,
+  type BranchQrSettingsRecord,
+  type GetBranchQrSettingsParams,
+  type SetQrOrderActorParams,
+} from "./branch-qr-settings.service.js";
+export { BranchQrSettingsController } from "./branch-qr-settings.controller.js";
+export { BranchQrSettingsModule } from "./branch-qr-settings.module.js";
+export {
   UserInvitationService,
   USER_INVITATION_OPTIONS,
   type UserInvitationServiceOptions,
@@ -671,3 +679,7 @@ export { ImageUploadController } from "./image-upload.controller.js";
 export { RedisModule, REDIS, type RedisModuleOptions } from "./redis.module.js";
 export { MenuSnapshotCacheService } from "./menu-snapshot-cache.service.js";
 export { OrdersModule } from "./orders.module.js";
+export { RateLimiterService } from "./rate-limiter.service.js";
+export { QrOrderingService, type PlaceQrOrderParams } from "./qr-ordering.service.js";
+export { QrOrderingController } from "./qr-ordering.controller.js";
+export { QrOrderingModule } from "./qr-ordering.module.js";
