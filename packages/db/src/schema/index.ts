@@ -107,3 +107,5 @@ export { branchExpenses } from "./branch-expenses.js";
 export { expenseAttachments } from "./expense-attachments.js";
 export { scheduledReportExports } from "./scheduled-report-exports.js";
 export { reportExportRuns } from "./report-export-runs.js";
+export { taxAuthorityRegistrations } from "./tax-authority-registrations.js";
+export { taxAuthorityInvoiceSubmissions } from "./tax-authority-invoice-submissions.js";

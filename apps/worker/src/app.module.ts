@@ -20,6 +20,9 @@ import {
   StockLedgerService,
   StockLevelsService,
   StorageModule,
+  TAX_AUTHORITY_CLIENTS,
+  TaxAuthorityRegistrationsService,
+  TaxAuthoritySubmissionService,
   TaxCalculationService,
   TaxRulesService,
   TaxSettingsService,
@@ -29,6 +32,7 @@ import { LoyaltyEarnHandlerProvider } from "./loyalty-earn-handler.provider.js";
 import { ReconciliationHandlerProvider } from "./reconciliation-handler.provider.js";
 import { ScheduledReportExportHandlerProvider } from "./scheduled-report-export-handler.provider.js";
 import { SalesStockDeductionHandlerProvider } from "./sales-stock-deduction-handler.provider.js";
+import { TaxAuthoritySubmissionHandlerProvider } from "./tax-authority-submission-handler.provider.js";
 
 const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_password@localhost:5432/mezbaan";
 const DEFAULT_REDIS_URL = "redis://localhost:6379";
@@ -55,7 +59,12 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
 // file for why `handlers` below stays empty rather than listing it there
 // directly). P3-17's SalesStockDeductionHandlerProvider registers against
 // the separate "invoice.stock_deduct" event the same way, and P4-04's
-// LoyaltyEarnHandlerProvider against "invoice.loyalty_earn". Every other
+// LoyaltyEarnHandlerProvider against "invoice.loyalty_earn". P4-10's
+// TaxAuthoritySubmissionHandlerProvider registers against
+// "invoice.tax_authority_submit" — it throws for every branch today (no
+// provincial authority's wire format is confirmed yet), so that event
+// dead-letters until a real TaxAuthorityClient ships; this is a known,
+// documented gap, not a bug (see docs/task-log.md#p4-10). Every other
 // event type still has no handler, which still goes through the normal
 // retry/dead-letter path (rule 16) rather than being skipped.
 @Module({
@@ -97,6 +106,12 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
     SalesReportsService,
     ReportExportRunnerService,
     ScheduledReportExportHandlerProvider,
+    TaxAuthorityRegistrationsService,
+    // Empty by default — no concrete TaxAuthorityClient exists for any
+    // authority yet (see tax-authority-client.ts's own docs).
+    { provide: TAX_AUTHORITY_CLIENTS, useValue: new Map() },
+    TaxAuthoritySubmissionService,
+    TaxAuthoritySubmissionHandlerProvider,
   ],
 })
 export class AppModule {}

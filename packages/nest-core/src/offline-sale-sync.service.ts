@@ -185,5 +185,13 @@ export class OfflineSaleSyncService {
       { restaurantId: params.restaurantId, aggregateType: "invoice", aggregateId: invoice.id, eventType: "invoice.loyalty_earn", payload: { invoiceId: invoice.id } },
       tx,
     );
+    // P4-10: same reasoning again — a synced offline sale still needs
+    // submitting to its branch's registered tax authority the same as any
+    // invoice InvoicesService.generate produces, same not-built-on-generate
+    // caveat as the two events above.
+    await this.outboxService?.record(
+      { restaurantId: params.restaurantId, aggregateType: "invoice", aggregateId: invoice.id, eventType: "invoice.tax_authority_submit", payload: { invoiceId: invoice.id } },
+      tx,
+    );
   }
 }

@@ -255,6 +255,14 @@ export class InvoicesService {
         { restaurantId: params.restaurantId, aggregateType: "invoice", aggregateId: invoice.id, eventType: "invoice.loyalty_earn", payload: { invoiceId: invoice.id } },
         tx,
       );
+      // P4-10: a fourth, separate event — TaxAuthoritySubmissionService is its
+      // own handler, independent of the other three. A branch with no
+      // registered provincial tax authority is a no-op, decided by the
+      // handler itself, not here (same reasoning as invoice.loyalty_earn).
+      await this.outboxService?.record(
+        { restaurantId: params.restaurantId, aggregateType: "invoice", aggregateId: invoice.id, eventType: "invoice.tax_authority_submit", payload: { invoiceId: invoice.id } },
+        tx,
+      );
 
       return toInvoiceRecord(invoice);
     });

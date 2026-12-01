@@ -22,6 +22,12 @@ export const branches = pgTable(
     // a DB trigger (see the migration) always assigns the real value before the
     // NOT NULL check runs, whether or not a caller passes one explicitly.
     branchNumber: integer("branch_number").notNull().default(sql`NULL`),
+    // P4-10: which provincial tax authority applies to this branch's physical
+    // location (Pakistan taxes restaurant service provincially, not
+    // federally) — nullable because most existing branches predate this and
+    // because it's only required once tax_authority_registrations is
+    // actually configured for the branch, not at branch creation time.
+    provinceCode: text("province_code", { enum: ["punjab", "sindh", "kpk", "balochistan", "ict"] }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -14,6 +14,7 @@ function toBranchResponse(branch: {
   timezone: string;
   status: "active" | "inactive";
   branchNumber: number;
+  provinceCode: "punjab" | "sindh" | "kpk" | "balochistan" | "ict" | null;
   createdAt: Date;
   updatedAt: Date;
 }): Branch {
@@ -23,6 +24,7 @@ function toBranchResponse(branch: {
     timezone: branch.timezone,
     status: branch.status,
     branchNumber: branch.branchNumber,
+    provinceCode: branch.provinceCode,
     createdAt: branch.createdAt.toISOString(),
     updatedAt: branch.updatedAt.toISOString(),
   };

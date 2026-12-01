@@ -70,6 +70,21 @@ export {
 export { BranchesController } from "./branches.controller.js";
 export { BranchesModule } from "./branches.module.js";
 export {
+  TAX_AUTHORITY_CLIENTS,
+  type TaxAuthorityClient,
+  type TaxAuthoritySubmissionInvoice,
+  type TaxAuthoritySubmissionRequest,
+  type TaxAuthoritySubmissionResult,
+} from "./tax-authority-client.js";
+export {
+  TaxAuthorityRegistrationsService,
+  type TaxAuthorityRegistrationRecord,
+  type SetTaxAuthorityRegistrationParams,
+} from "./tax-authority-registrations.service.js";
+export { TaxAuthorityRegistrationsController } from "./tax-authority-registrations.controller.js";
+export { TaxAuthorityModule } from "./tax-authority.module.js";
+export { TaxAuthoritySubmissionService, type SubmitInvoiceToTaxAuthorityParams } from "./tax-authority-submission.service.js";
+export {
   BranchQrSettingsService,
   type BranchQrSettingsRecord,
   type GetBranchQrSettingsParams,

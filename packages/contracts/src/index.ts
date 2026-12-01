@@ -28,7 +28,21 @@ export {
   ApproveManagerPinSchema,
   type ApproveManagerPin,
 } from "./manager-pin.js";
-export { CreateBranchSchema, type CreateBranch, UpdateBranchSchema, type UpdateBranch, BranchSchema, type Branch } from "./branches.js";
+export { CreateBranchSchema, type CreateBranch, UpdateBranchSchema, type UpdateBranch, BranchSchema, type Branch, ProvinceCodeSchema, type ProvinceCode } from "./branches.js";
+export {
+  TaxAuthoritySchema,
+  type TaxAuthority,
+  TaxAuthorityEnvironmentSchema,
+  type TaxAuthorityEnvironment,
+  SetTaxAuthorityRegistrationSchema,
+  type SetTaxAuthorityRegistration,
+  TaxAuthorityRegistrationSchema,
+  type TaxAuthorityRegistration,
+  TaxAuthoritySubmissionStatusSchema,
+  type TaxAuthoritySubmissionStatus,
+  TaxAuthoritySubmissionSchema,
+  type TaxAuthoritySubmission,
+} from "./tax-authority.js";
 export {
   SetQrOrderActorSchema,
   type SetQrOrderActor,

@@ -10,6 +10,7 @@ export interface BranchRecord {
   timezone: string;
   status: "active" | "inactive";
   branchNumber: number;
+  provinceCode: "punjab" | "sindh" | "kpk" | "balochistan" | "ict" | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -28,6 +29,7 @@ export interface UpdateBranchParams {
   name?: string;
   timezone?: string;
   status?: "active" | "inactive";
+  provinceCode?: "punjab" | "sindh" | "kpk" | "balochistan" | "ict" | null;
 }
 
 const BRANCH_NOT_FOUND = "Branch not found";
@@ -86,6 +88,7 @@ export class BranchesService {
           ...(params.name !== undefined && { name: params.name }),
           ...(params.timezone !== undefined && { timezone: params.timezone }),
           ...(params.status !== undefined && { status: params.status }),
+          ...(params.provinceCode !== undefined && { provinceCode: params.provinceCode }),
           updatedAt: new Date(),
         })
         .where(eq(schema.branches.id, params.branchId))
@@ -101,7 +104,7 @@ export class BranchesService {
           action: "branch.updated",
           targetType: "branch",
           targetId: branch.id,
-          metadata: { name: params.name, timezone: params.timezone, status: params.status },
+          metadata: { name: params.name, timezone: params.timezone, status: params.status, provinceCode: params.provinceCode },
         },
         tx,
       );
