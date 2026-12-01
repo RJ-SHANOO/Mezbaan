@@ -3,6 +3,7 @@ packages:
   - "packages/*"
 allowBuilds:
   esbuild: true
+  msgpackr-extract: true
 minimumReleaseAgeExclude:
   - "@sentry/bundler-plugins@11.11.0"
   - "@sentry/core@11.11.0"

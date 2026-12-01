@@ -37,6 +37,7 @@ export const PERMISSION_SEED = [
   { key: "customers.manage", description: "Create customer records and manage the loyalty program's settings" },
   { key: "expenses.manage", description: "Record branch expenses, manage their categories and attachments" },
   { key: "expenses.approve", description: "Approve or reject a submitted branch expense" },
+  { key: "reports.schedule_exports", description: "Create, edit and delete scheduled report exports (CSV/Excel/PDF)" },
 ] as const;
 
 // Which seeded permissions each role gets by default. Kitchen staff gets none of these —
@@ -107,6 +108,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
     "customers.manage",
     "expenses.manage",
     "expenses.approve",
+    "reports.schedule_exports",
   ],
   cashier: ["pos.sell", "pos.mark_out_of_stock"],
   kitchen_staff: ["kitchen.view"],

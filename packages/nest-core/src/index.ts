@@ -461,6 +461,43 @@ export {
   type EarnForInvoiceParams,
 } from "./loyalty.service.js";
 export { LoyaltyAccountController } from "./loyalty-account.controller.js";
+export {
+  renderCsv,
+  renderExcel,
+  renderPdf,
+  renderTable,
+  fileExtensionFor,
+  contentTypeFor,
+  type ExportTable,
+  type ReportExportFormat,
+} from "./report-export-rendering.js";
+export {
+  dailySummaryToTable,
+  taxReportToTable,
+  profitEstimateToTable,
+  ownerDashboardToTable,
+  RESTAURANT_WIDE_REPORT_TYPES,
+  DAILY_ONLY_REPORT_TYPES,
+  type ScheduledReportType,
+} from "./report-export-table-mapping.js";
+export {
+  ScheduledReportExportsService,
+  type ScheduledReportExportRecord,
+  type ScheduledReportExportFrequency,
+  type CreateScheduledReportExportParams,
+  type UpdateScheduledReportExportParams,
+  type ReportExportRunRecord,
+  type ListReportExportRunsParams,
+} from "./scheduled-report-exports.service.js";
+export { ScheduledReportExportsController } from "./scheduled-report-exports.controller.js";
+export { ReportExportRunnerService } from "./report-export-runner.service.js";
+export {
+  ScheduledReportExportQueueService,
+  SCHEDULED_REPORT_EXPORT_QUEUE_OPTIONS,
+  type ScheduledReportExportQueueOptions,
+  type SweepHandler,
+} from "./scheduled-report-export-queue.service.js";
+export { ScheduledReportExportQueueModule } from "./scheduled-report-export-queue.module.js";
 export { ExpenseCategoriesService, type ExpenseCategoryRecord, type CreateExpenseCategoryParams, type UpdateExpenseCategoryParams } from "./expense-categories.service.js";
 export { ExpenseCategoriesController } from "./expense-categories.controller.js";
 export {

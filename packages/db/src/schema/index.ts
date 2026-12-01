@@ -105,3 +105,5 @@ export { loyaltyLedgerEntries } from "./loyalty-ledger-entries.js";
 export { expenseCategories } from "./expense-categories.js";
 export { branchExpenses } from "./branch-expenses.js";
 export { expenseAttachments } from "./expense-attachments.js";
+export { scheduledReportExports } from "./scheduled-report-exports.js";
+export { reportExportRuns } from "./report-export-runs.js";
