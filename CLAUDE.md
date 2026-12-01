@@ -389,8 +389,8 @@ that file only when you need that detail (e.g. picking up related work).
 **Goal:** customer-facing channels, full reporting, advanced inventory and proven capacity for 1,000 restaurants.
 
 **Customer-facing**
-- [ ] **P4-01** Build QR scan, public menu and order placement, with server-side pricing and rate limits.
-- [ ] **P4-02** Send QR orders to the POS and kitchen, with cashier approval configurable by restaurant.
+- [x] **P4-01** Build QR scan, public menu and order placement, with server-side pricing and rate limits. New `apps/api-public` feature (its first real one) — resolves a table by its globally-unique `qrToken` alone (the one tenant-unaware read outside signup/pairing), reuses `SyncSnapshotService`'s already-priced menu, and places orders via a new `branch_qr_settings.qrOrderActorUserId` admin configures (rejects, never guesses, if unset). Redis-backed per-restaurant rate limiting, failing open with a logged warning. [task-log.md#p4-01](docs/task-log.md#p4-01)
+- [x] **P4-02** Send QR orders to the POS and kitchen, with cashier approval configurable by restaurant. New `qr_order_submissions` (one row per placement call, whole-batch review) + `branch_qr_settings.requireCashierApproval` (default true). Approving fires items to the kitchen via the existing P2-15 pipeline; rejecting removes them. Also closed a real pre-existing gap while finishing this: `apps/desktop` had no staff login at all — added online (`POST /auth/pin-login`, real JWT) + offline (finally wiring up P1-27b's built-but-unused primitive) till login, a `StaffLoginGate` screen, and the actual `QrOrdersScreen` review UI. [task-log.md#p4-02](docs/task-log.md#p4-02)
 - [ ] **P4-03** Build restaurant website pages and settings.
 - [ ] **P4-04** Build customer records, order history and optional loyalty points.
 - [ ] **P4-05** Add customer data export and deletion that keep financial records intact through anonymization.
