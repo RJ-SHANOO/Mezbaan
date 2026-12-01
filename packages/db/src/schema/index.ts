@@ -110,3 +110,6 @@ export { reportExportRuns } from "./report-export-runs.js";
 export { taxAuthorityRegistrations } from "./tax-authority-registrations.js";
 export { taxAuthorityInvoiceSubmissions } from "./tax-authority-invoice-submissions.js";
 export { inventoryBatches } from "./inventory-batches.js";
+export { branchStockTransfers } from "./branch-stock-transfers.js";
+export { branchStockTransferItems } from "./branch-stock-transfer-items.js";
+export { transferDiscrepancyReasonCodes } from "./transfer-discrepancy-reason-codes.js";

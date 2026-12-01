@@ -665,6 +665,24 @@ export {
 export { GoodsReceivedNotesController, GoodsRejectionReasonCodesController, PurchaseOrderGoodsReceivedNotesController } from "./goods-received-notes.controller.js";
 export { GoodsReceivedNotesModule } from "./goods-received-notes.module.js";
 export {
+  BranchStockTransfersService,
+  type BranchStockTransferStatus,
+  type TransferDiscrepancyReasonCodeRecord,
+  type SetTransferDiscrepancyReasonCodeParams,
+  type TransferItemInput,
+  type RequestBranchStockTransferParams,
+  type DispatchItemInput,
+  type DispatchBranchStockTransferParams,
+  type ReceiveItemInput,
+  type ReceiveBranchStockTransferParams,
+  type CancelBranchStockTransferParams,
+  type BranchStockTransferItemRecord,
+  type BranchStockTransferRecord,
+  type ListBranchStockTransfersParams,
+} from "./branch-stock-transfers.service.js";
+export { BranchStockTransfersController, TransferDiscrepancyReasonCodesController } from "./branch-stock-transfers.controller.js";
+export { BranchStockTransfersModule } from "./branch-stock-transfers.module.js";
+export {
   SupplierInvoicesService,
   type SupplierInvoiceRecord,
   type SupplierInvoiceItemRecord,

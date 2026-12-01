@@ -39,6 +39,7 @@ export const PERMISSION_SEED = [
   { key: "expenses.approve", description: "Approve or reject a submitted branch expense" },
   { key: "reports.schedule_exports", description: "Create, edit and delete scheduled report exports (CSV/Excel/PDF)" },
   { key: "tax_authority.manage", description: "Register a branch with its provincial tax authority and manage the registration" },
+  { key: "inventory.transfer", description: "Request, dispatch, receive and cancel branch-to-branch stock transfers" },
 ] as const;
 
 // Which seeded permissions each role gets by default. Kitchen staff gets none of these —
@@ -80,7 +81,11 @@ export const PERMISSION_SEED = [
 // same own-authority-limit shape as pos.discount.approve, not an always-approve
 // one like the others above — a small wastage entry within the restaurant's own
 // configured limit is an ordinary action, same reasoning a credit sale within
-// limit needs no approval either.
+// limit needs no approval either. inventory.transfer (P4-12) is one
+// permission for the whole request/dispatch/receive/cancel workflow, same
+// single-permission-for-a-whole-workflow shape purchasing.receive already
+// has — the task names no separate approval step the way purchasing.manage/
+// purchasing.po.approve split apart.
 export const ROLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   super_admin: PERMISSION_SEED.map((p) => p.key),
   owner: PERMISSION_SEED.map((p) => p.key),
@@ -111,6 +116,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
     "expenses.approve",
     "reports.schedule_exports",
     "tax_authority.manage",
+    "inventory.transfer",
   ],
   cashier: ["pos.sell", "pos.mark_out_of_stock"],
   kitchen_staff: ["kitchen.view"],

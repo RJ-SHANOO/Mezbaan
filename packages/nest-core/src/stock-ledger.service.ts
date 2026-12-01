@@ -33,7 +33,14 @@ export interface RecordMovementParams {
   actorUserId: string;
   storageLocationId: string;
   itemId: string;
-  movementType: Exclude<MovementType, "transfer">;
+  /** "transfer" is allowed here too, but only for the two-step cross-branch
+   * workflow (P4-12's BranchStockTransfersService.dispatch/receive, each a
+   * separate call sharing one transferGroupId) — the public stock-ledger
+   * API still excludes it (RecordStockMovementSchema), since a single,
+   * unpaired "transfer" row from an arbitrary caller would break the
+   * invariant that every transfer is exactly two rows. The same-branch,
+   * atomic case still goes through `recordTransfer` below, not this. */
+  movementType: MovementType;
   quantityDelta: number;
   /** Only meaningful for an increase (quantityDelta > 0) — what this
    * delivery/batch cost, folded into the item's weighted average at this
@@ -55,6 +62,11 @@ export interface RecordMovementParams {
    * existing batch to consume from, whose remainingQuantity this call
    * decrements by the same magnitude. See stock-ledger.ts's own docs. */
   batchId?: string;
+  /** P4-12: shared by the two separate calls (dispatch's decrease, receive's
+   * increase, usually minutes or hours apart) one cross-branch transfer
+   * item produces — the two-step counterpart to `recordTransfer`'s own
+   * atomic, same-call transferGroupId. Null for every other caller. */
+  transferGroupId?: string;
   note?: string;
 }
 
@@ -182,6 +194,7 @@ export class StockLedgerService {
         itemId: params.itemId,
         movementType: params.movementType,
         quantityDelta: params.quantityDelta,
+        transferGroupId: params.transferGroupId ?? null,
         productionBatchId: params.productionBatchId ?? null,
         invoiceId: params.invoiceId ?? null,
         batchId: params.batchId ?? null,
