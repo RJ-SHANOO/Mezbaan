@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, type ReactElement } from "react";
 import { useAuthStore } from "./lib/auth-store.js";
-import { navigate, useRoute } from "./lib/router.js";
+import { matchPublicSitePath, navigate, useRoute } from "./lib/router.js";
 
 /**
  * P2-42: each screen is its own chunk, loaded only when its own path is
@@ -17,6 +17,8 @@ const LoginPage = lazy(() => import("./pages/LoginPage.js").then((m) => ({ defau
 const AcceptInvitePage = lazy(() => import("./pages/AcceptInvitePage.js").then((m) => ({ default: m.AcceptInvitePage })));
 const StaffPage = lazy(() => import("./pages/StaffPage.js").then((m) => ({ default: m.StaffPage })));
 const BranchesPage = lazy(() => import("./pages/BranchesPage.js").then((m) => ({ default: m.BranchesPage })));
+const WebsiteSettingsPage = lazy(() => import("./pages/WebsiteSettingsPage.js").then((m) => ({ default: m.WebsiteSettingsPage })));
+const RestaurantSitePage = lazy(() => import("./pages/RestaurantSitePage.js").then((m) => ({ default: m.RestaurantSitePage })));
 
 const PUBLIC_PATHS = new Set(["/login", "/accept-invite"]);
 
@@ -31,16 +33,28 @@ function PageLoadingFallback(): ReactElement {
 export function App(): ReactElement {
   const { path } = useRoute();
   const isAuthenticated = useAuthStore((state) => state.session !== null);
+  // P4-03: a restaurant's public site needs no session at all — checked
+  // before the redirect guard below runs, same as every other public path.
+  const publicSiteSlug = matchPublicSitePath(path);
 
   // Keeps every protected path behind a real redirect, and every known public path
   // reachable directly — the same guard any later module's screens should follow.
   useEffect(() => {
+    if (publicSiteSlug !== null) return;
     if (!isAuthenticated && !PUBLIC_PATHS.has(path)) {
       navigate("/login");
     } else if (isAuthenticated && path === "/login") {
       navigate("/branches");
     }
-  }, [isAuthenticated, path]);
+  }, [isAuthenticated, path, publicSiteSlug]);
+
+  if (publicSiteSlug !== null) {
+    return (
+      <Suspense fallback={<PageLoadingFallback />}>
+        <RestaurantSitePage slug={publicSiteSlug} />
+      </Suspense>
+    );
+  }
 
   return (
     <Suspense fallback={<PageLoadingFallback />}>
@@ -50,6 +64,8 @@ export function App(): ReactElement {
         <LoginPage />
       ) : path === "/staff" ? (
         <StaffPage />
+      ) : path === "/website" ? (
+        <WebsiteSettingsPage />
       ) : (
         <BranchesPage />
       )}

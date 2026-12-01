@@ -519,6 +519,13 @@
       "when": 1795719491860,
       "tag": "0073_brainy_dormammu",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796113254444,
+      "tag": "0074_majestic_captain_cross",
+      "breakpoints": true
     }
   ]
 }

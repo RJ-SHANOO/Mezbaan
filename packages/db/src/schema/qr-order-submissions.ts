@@ -45,7 +45,7 @@ export const qrOrderSubmissions = pgTable(
     rejectedAt: timestamp("rejected_at", { withTimezone: true }),
     rejectionReason: text("rejection_reason"),
   },
-  (table) => [
+  () => [
     pgPolicy("qr_order_submissions_tenant_isolation", {
       for: "all",
       using: tenantMatch,

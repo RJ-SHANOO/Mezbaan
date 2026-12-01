@@ -1,11 +1,12 @@
 import type { ReactElement, ReactNode } from "react";
 import { useAuthStore } from "../lib/auth-store.js";
 import { navigate, useRoute } from "../lib/router.js";
-import { LogoutIcon, StoreIcon, UsersIcon } from "./icons.js";
+import { GlobeIcon, LogoutIcon, StoreIcon, UsersIcon } from "./icons.js";
 
 const NAV_ITEMS = [
   { path: "/branches", label: "Branches", icon: StoreIcon },
   { path: "/staff", label: "Staff", icon: UsersIcon },
+  { path: "/website", label: "Website", icon: GlobeIcon },
 ];
 
 export function AppShell({ title, children }: { title: string; children: ReactNode }): ReactElement {

@@ -1,5 +1,5 @@
 import { Module } from "@nestjs/common";
-import { DbModule, HealthController, MetricsController, QrOrderingModule, RedisModule } from "@mezbaan/nest-core";
+import { DbModule, HealthController, MetricsController, PublicWebsiteModule, QrOrderingModule, RedisModule } from "@mezbaan/nest-core";
 
 const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_password@localhost:5432/mezbaan";
 const DEFAULT_REDIS_URL = "redis://localhost:6379";
@@ -15,6 +15,7 @@ const DEFAULT_REDIS_URL = "redis://localhost:6379";
     // P4-01: backs RateLimiterService below (section 5: "requests are rate-limited per restaurant").
     RedisModule.forRoot({ url: process.env.REDIS_URL ?? DEFAULT_REDIS_URL }),
     QrOrderingModule.forRoot(),
+    PublicWebsiteModule.forRoot(),
   ],
   controllers: [HealthController, MetricsController],
 })

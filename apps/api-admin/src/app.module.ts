@@ -34,6 +34,7 @@ import {
   ParLevelsModule,
   TablesModule,
   UserInvitationModule,
+  WebsiteSettingsModule,
 } from "@mezbaan/nest-core";
 
 const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_password@localhost:5432/mezbaan";
@@ -69,6 +70,7 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
     OnboardingModule.forRoot(),
     BranchesModule.forRoot(),
     BranchQrSettingsModule.forRoot(),
+    WebsiteSettingsModule.forRoot(),
     UserInvitationModule.forRoot(),
     DevicesAdminModule.forRoot(),
     FeatureFlagsModule.forRoot(),

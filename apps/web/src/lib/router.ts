@@ -24,3 +24,15 @@ export function useRoute(): { path: string; searchParams: URLSearchParams } {
 
   return { path, searchParams: new URLSearchParams(window.location.search) };
 }
+
+/**
+ * P4-03: the one param this router needs — a restaurant's public site at
+ * `/r/<slug>`. Deliberately not a general param-matching system (this
+ * file's own docs already say to reach for a real router once more than
+ * one module needs that); just enough to pull `slug` back out of a path
+ * this shape, or `null` for anything else.
+ */
+export function matchPublicSitePath(path: string): string | null {
+  const match = /^\/r\/([^/]+)\/?$/.exec(path);
+  return match ? decodeURIComponent(match[1]!) : null;
+}
