@@ -9,10 +9,13 @@ import {
   type DiscountReport,
   type HourlySalesReport,
   type OrderTypeSalesReport,
+  type OwnerDashboard,
   type PaymentBreakdown,
   type ProductSalesReport,
+  type ProfitEstimate,
   type RefundReport,
   type StaffSalesReport,
+  type TaxReport,
   type VoidReport,
 } from "@mezbaan/contracts";
 import { ReportJobName } from "./report-job-names.js";
@@ -127,6 +130,31 @@ export class SalesReportsController {
     const tenant = requireTenant();
     const { fromBusinessDate, toBusinessDate } = parseOrBadRequest(RestaurantDateRangeQuerySchema, query);
     return this.reportsQueueService.run(ReportJobName.SalesByBranch, { restaurantId: tenant.restaurantId, fromBusinessDate, toBusinessDate });
+  }
+
+  /** P4-08: tax report and profit estimate (per branch) and the owner dashboard (restaurant-wide). */
+  @Get("tax")
+  @RequirePermission("reports.view")
+  async getTaxReport(@Query() query: unknown): Promise<TaxReport> {
+    const tenant = requireTenant();
+    const { branchId, fromBusinessDate, toBusinessDate } = parseOrBadRequest(BranchDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesTaxReport, { restaurantId: tenant.restaurantId, branchId, fromBusinessDate, toBusinessDate });
+  }
+
+  @Get("profit-estimate")
+  @RequirePermission("reports.view")
+  async getProfitEstimate(@Query() query: unknown): Promise<ProfitEstimate> {
+    const tenant = requireTenant();
+    const { branchId, fromBusinessDate, toBusinessDate } = parseOrBadRequest(BranchDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesProfitEstimate, { restaurantId: tenant.restaurantId, branchId, fromBusinessDate, toBusinessDate });
+  }
+
+  @Get("owner-dashboard")
+  @RequirePermission("reports.view")
+  async getOwnerDashboard(@Query() query: unknown): Promise<OwnerDashboard> {
+    const tenant = requireTenant();
+    const { fromBusinessDate, toBusinessDate } = parseOrBadRequest(RestaurantDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesOwnerDashboard, { restaurantId: tenant.restaurantId, fromBusinessDate, toBusinessDate });
   }
 }
 

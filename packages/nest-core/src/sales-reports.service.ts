@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { and, eq, gte, inArray, isNotNull, isNull, lt } from "drizzle-orm";
-import { add, applyFixedDiscount, applyPercentageDiscount, money, multiply, sum } from "@mezbaan/domain";
+import { and, eq, gte, inArray, isNotNull, isNull, lt, lte } from "drizzle-orm";
+import { add, applyFixedDiscount, applyPercentageDiscount, money, multiply, scaleMoneyByQuantity, sum } from "@mezbaan/domain";
 import { schema, withTenant, type Database } from "@mezbaan/db";
 import { businessDateRangeToUtc, localHourOf } from "./business-date-range.js";
 import { DATABASE } from "./db.module.js";
@@ -167,6 +167,57 @@ export interface BranchSalesReport {
   entries: BranchSalesEntry[];
 }
 
+export interface TaxReportRateEntry {
+  /** The invoice's own stored, already-combined rate — not a single tax rule's rate (see this file's own P4-08 docs for why a true per-rule split isn't attempted). */
+  effectiveRateBasisPoints: number;
+  /** The tax rule name(s) seen on an invoice at this rate, for context/labeling only — not used to split taxCollectedMinor among them. */
+  ruleNames: string[];
+  invoiceCount: number;
+  taxableSalesMinor: bigint;
+  taxCollectedMinor: bigint;
+}
+
+export interface TaxReport {
+  branchId: string;
+  fromBusinessDate: string;
+  toBusinessDate: string;
+  currency: string;
+  byRate: TaxReportRateEntry[];
+  totalTaxableSalesMinor: bigint;
+  totalTaxCollectedMinor: bigint;
+}
+
+export interface ProfitEstimate {
+  branchId: string;
+  fromBusinessDate: string;
+  toBusinessDate: string;
+  currency: string;
+  revenueMinor: bigint;
+  foodCostMinor: bigint;
+  wastageCostMinor: bigint;
+  refundsMinor: bigint;
+  approvedExpensesMinor: bigint;
+  estimatedProfitMinor: bigint;
+}
+
+export interface OwnerDashboardBranchEntry {
+  branchId: string;
+  branchName: string;
+  currency: string;
+  revenueMinor: bigint;
+  estimatedProfitMinor: bigint;
+  taxCollectedMinor: bigint;
+}
+
+export interface OwnerDashboard {
+  fromBusinessDate: string;
+  toBusinessDate: string;
+  branches: OwnerDashboardBranchEntry[];
+  totalRevenueMinor: bigint;
+  totalEstimatedProfitMinor: bigint;
+  totalTaxCollectedMinor: bigint;
+}
+
 const BRANCH_NOT_FOUND = "Branch not found";
 const ALL_METHODS: PaymentMethod[] = ["cash", "card", "bank_transfer", "wallet"];
 const FALLBACK_CURRENCY = "PKR";
@@ -222,6 +273,36 @@ const FALLBACK_CURRENCY = "PKR";
  * `netSalesMinor` rather than `grossSalesMinor` to be honest about the
  * difference — a bill-level discount on an order with several items still
  * won't show up split across them here.
+ *
+ * P4-08: the tax report, profit estimate and owner dashboard this
+ * section's own heading names. **A real limit, documented rather than
+ * faked**: `invoices.appliedTaxRules` stores each stacked tax rule's name
+ * and rate, but never its own dollar contribution — only the invoice's
+ * one combined `taxMinor` is ever persisted. Reconstructing a true
+ * per-rule split would mean re-deriving `packages/domain`'s stacking
+ * calculation from scratch outside the one place (TaxCalculationService)
+ * that's supposed to own it, for a number this report would then be
+ * trusting itself to have gotten right a second time. `getTaxReport`
+ * instead groups by each invoice's own already-stored, already-combined
+ * `taxRateBasisPoints` — genuinely useful (a rate change over the period
+ * shows up as two groups) without pretending to split tax between rules
+ * that were never individually priced.
+ *
+ * `getProfitEstimate` is named "estimate" on purpose: revenue
+ * (`invoices.totalMinor`) minus theoretical food cost
+ * (`order_item_food_costs.costMinor`, P3-19's own snapshot) minus
+ * ledger-valued wastage (`stock_ledger`'s "wastage" rows, same
+ * `scaleMoneyByQuantity` convention `InventoryReportsService.getWastageReport`
+ * already uses) minus refunds minus approved branch expenses (P4-06).
+ * Commission/platform fees, rent, payroll and anything else never
+ * recorded as a `branch_expenses` row are all out of scope — this is a
+ * top-line operating estimate from what this system already tracks, not
+ * a P&L statement.
+ *
+ * `getOwnerDashboard` is restaurant-wide by construction (same reasoning
+ * as `getSalesByBranch`) — it calls `getProfitEstimate`/`getTaxReport`
+ * once per branch and sums the restaurant-wide totals itself, rather than
+ * re-deriving either calculation a third time.
  */
 @Injectable()
 export class SalesReportsService {
@@ -546,6 +627,108 @@ export class SalesReportsService {
 
       return { fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate, entries };
     });
+  }
+
+  async getTaxReport(params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<TaxReport> {
+    return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
+      const branch = await this.requireBranch(tx, params.branchId);
+      const { start, end } = businessDateRangeToUtc(params.fromBusinessDate, params.toBusinessDate, branch.timezone);
+
+      const rows = await tx
+        .select({ subtotalMinor: schema.invoices.subtotalMinor, taxMinor: schema.invoices.taxMinor, taxRateBasisPoints: schema.invoices.taxRateBasisPoints, appliedTaxRules: schema.invoices.appliedTaxRules, currency: schema.invoices.currency })
+        .from(schema.invoices)
+        .where(and(eq(schema.invoices.branchId, params.branchId), gte(schema.invoices.createdAt, start), lt(schema.invoices.createdAt, end)));
+
+      const currency = rows[0]?.currency ?? FALLBACK_CURRENCY;
+      const byRate = new Map<number, TaxReportRateEntry>();
+      for (const row of rows) {
+        const entry = byRate.get(row.taxRateBasisPoints) ?? { effectiveRateBasisPoints: row.taxRateBasisPoints, ruleNames: [], invoiceCount: 0, taxableSalesMinor: 0n, taxCollectedMinor: 0n };
+        const ruleNames = (row.appliedTaxRules as Array<{ name: string }>).map((rule) => rule.name);
+        for (const name of ruleNames) if (!entry.ruleNames.includes(name)) entry.ruleNames.push(name);
+        entry.invoiceCount += 1;
+        entry.taxableSalesMinor += row.subtotalMinor;
+        entry.taxCollectedMinor += row.taxMinor;
+        byRate.set(row.taxRateBasisPoints, entry);
+      }
+
+      const byRateList = Array.from(byRate.values());
+      const totalTaxableSalesMinor = byRateList.reduce((total, entry) => total + entry.taxableSalesMinor, 0n);
+      const totalTaxCollectedMinor = byRateList.reduce((total, entry) => total + entry.taxCollectedMinor, 0n);
+
+      return { branchId: params.branchId, fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate, currency, byRate: byRateList, totalTaxableSalesMinor, totalTaxCollectedMinor };
+    });
+  }
+
+  async getProfitEstimate(params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<ProfitEstimate> {
+    return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
+      const branch = await this.requireBranch(tx, params.branchId);
+      const { start, end } = businessDateRangeToUtc(params.fromBusinessDate, params.toBusinessDate, branch.timezone);
+
+      const invoiceRows = await tx.select({ totalMinor: schema.invoices.totalMinor, currency: schema.invoices.currency }).from(schema.invoices).where(and(eq(schema.invoices.branchId, params.branchId), gte(schema.invoices.createdAt, start), lt(schema.invoices.createdAt, end)));
+      const currency = invoiceRows[0]?.currency ?? FALLBACK_CURRENCY;
+      const revenueMinor = invoiceRows.reduce((total, row) => total + row.totalMinor, 0n);
+
+      const foodCostRows = await tx
+        .select({ costMinor: schema.orderItemFoodCosts.costMinor })
+        .from(schema.orderItemFoodCosts)
+        .where(and(eq(schema.orderItemFoodCosts.branchId, params.branchId), gte(schema.orderItemFoodCosts.createdAt, start), lt(schema.orderItemFoodCosts.createdAt, end)));
+      const foodCostMinor = foodCostRows.reduce((total, row) => total + (row.costMinor ?? 0n), 0n);
+
+      const wastageRows = await tx
+        .select({ quantityDelta: schema.stockLedger.quantityDelta, unitCostMinor: schema.stockLedger.unitCostMinor, currency: schema.stockLedger.currency })
+        .from(schema.stockLedger)
+        .where(and(eq(schema.stockLedger.branchId, params.branchId), eq(schema.stockLedger.movementType, "wastage"), gte(schema.stockLedger.createdAt, start), lt(schema.stockLedger.createdAt, end)));
+      let wastageCostMinor = 0n;
+      for (const row of wastageRows) {
+        if (row.quantityDelta >= 0 || row.unitCostMinor === null || row.currency === null) continue;
+        wastageCostMinor += scaleMoneyByQuantity(money(row.unitCostMinor, row.currency), -row.quantityDelta).amountMinor;
+      }
+
+      const refundRows = await tx.select({ amountMinor: schema.refunds.amountMinor }).from(schema.refunds).where(and(eq(schema.refunds.branchId, params.branchId), gte(schema.refunds.createdAt, start), lt(schema.refunds.createdAt, end)));
+      const refundsMinor = refundRows.reduce((total, row) => total + row.amountMinor, 0n);
+
+      // expenseDate is a plain calendar date (no time/timezone of its own), and toBusinessDate is inclusive
+      // (same convention businessDateRangeToUtc's own callers use for the from/to pair) — compared directly
+      // against the business-date range's own strings, not the UTC instant range the other sums above use.
+      const expenseRows = await tx
+        .select({ amountMinor: schema.branchExpenses.amountMinor })
+        .from(schema.branchExpenses)
+        .where(
+          and(
+            eq(schema.branchExpenses.branchId, params.branchId),
+            eq(schema.branchExpenses.status, "approved"),
+            gte(schema.branchExpenses.expenseDate, params.fromBusinessDate),
+            lte(schema.branchExpenses.expenseDate, params.toBusinessDate),
+          ),
+        );
+      const approvedExpensesMinor = expenseRows.reduce((total, row) => total + row.amountMinor, 0n);
+
+      const estimatedProfitMinor = revenueMinor - foodCostMinor - wastageCostMinor - refundsMinor - approvedExpensesMinor;
+
+      return { branchId: params.branchId, fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate, currency, revenueMinor, foodCostMinor, wastageCostMinor, refundsMinor, approvedExpensesMinor, estimatedProfitMinor };
+    });
+  }
+
+  async getOwnerDashboard(params: { restaurantId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<OwnerDashboard> {
+    const branches = await withTenant(this.db, { restaurantId: params.restaurantId }, (tx) => tx.select({ id: schema.branches.id, name: schema.branches.name }).from(schema.branches).where(eq(schema.branches.restaurantId, params.restaurantId)));
+
+    const branchEntries: OwnerDashboardBranchEntry[] = [];
+    for (const branch of branches) {
+      const [profit, tax] = await Promise.all([
+        this.getProfitEstimate({ restaurantId: params.restaurantId, branchId: branch.id, fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate }),
+        this.getTaxReport({ restaurantId: params.restaurantId, branchId: branch.id, fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate }),
+      ]);
+      branchEntries.push({ branchId: branch.id, branchName: branch.name, currency: profit.currency, revenueMinor: profit.revenueMinor, estimatedProfitMinor: profit.estimatedProfitMinor, taxCollectedMinor: tax.totalTaxCollectedMinor });
+    }
+
+    return {
+      fromBusinessDate: params.fromBusinessDate,
+      toBusinessDate: params.toBusinessDate,
+      branches: branchEntries,
+      totalRevenueMinor: branchEntries.reduce((total, entry) => total + entry.revenueMinor, 0n),
+      totalEstimatedProfitMinor: branchEntries.reduce((total, entry) => total + entry.estimatedProfitMinor, 0n),
+      totalTaxCollectedMinor: branchEntries.reduce((total, entry) => total + entry.taxCollectedMinor, 0n),
+    };
   }
 
   /** Billed, non-voided order items in `[start, end)` for `branchId`, with each item's own net line value (base + modifiers, minus its own item-level discount only — see this file's own P4-07 docs for the bill-level-discount gap) already computed. Shared by getSalesByProduct/getSalesByCategory so the two don't each re-derive the same join. */

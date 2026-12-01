@@ -533,6 +533,11 @@ export {
   type OrderTypeSalesReport as OrderTypeSalesReportRecord,
   type BranchSalesEntry as BranchSalesEntryRecord,
   type BranchSalesReport as BranchSalesReportRecord,
+  type TaxReportRateEntry,
+  type TaxReport as TaxReportRecord,
+  type ProfitEstimate as ProfitEstimateRecord,
+  type OwnerDashboardBranchEntry as OwnerDashboardBranchEntryRecord,
+  type OwnerDashboard as OwnerDashboardRecord,
 } from "./sales-reports.service.js";
 export { SalesReportsController } from "./sales-reports.controller.js";
 export { KitchenPrepTimeReportsService, type PrepTimeReportEntry, type PrepTimeReport, type PrepTimeReportParams } from "./kitchen-prep-time-reports.service.js";

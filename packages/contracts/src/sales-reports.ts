@@ -203,3 +203,57 @@ export const BranchSalesReportSchema = z.object({
   entries: z.array(BranchSalesEntrySchema),
 });
 export type BranchSalesReport = z.infer<typeof BranchSalesReportSchema>;
+
+export const TaxReportRateEntrySchema = z.object({
+  effectiveRateBasisPoints: z.number().int(),
+  ruleNames: z.array(z.string()),
+  invoiceCount: z.number().int(),
+  taxableSalesMinor: MinorUnitsSchema,
+  taxCollectedMinor: MinorUnitsSchema,
+});
+export type TaxReportRateEntry = z.infer<typeof TaxReportRateEntrySchema>;
+
+export const TaxReportSchema = z.object({
+  branchId: z.string().uuid(),
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  currency: z.string(),
+  byRate: z.array(TaxReportRateEntrySchema),
+  totalTaxableSalesMinor: MinorUnitsSchema,
+  totalTaxCollectedMinor: MinorUnitsSchema,
+});
+export type TaxReport = z.infer<typeof TaxReportSchema>;
+
+export const ProfitEstimateSchema = z.object({
+  branchId: z.string().uuid(),
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  currency: z.string(),
+  revenueMinor: MinorUnitsSchema,
+  foodCostMinor: MinorUnitsSchema,
+  wastageCostMinor: MinorUnitsSchema,
+  refundsMinor: MinorUnitsSchema,
+  approvedExpensesMinor: MinorUnitsSchema,
+  estimatedProfitMinor: MinorUnitsSchema,
+});
+export type ProfitEstimate = z.infer<typeof ProfitEstimateSchema>;
+
+export const OwnerDashboardBranchEntrySchema = z.object({
+  branchId: z.string().uuid(),
+  branchName: z.string(),
+  currency: z.string(),
+  revenueMinor: MinorUnitsSchema,
+  estimatedProfitMinor: MinorUnitsSchema,
+  taxCollectedMinor: MinorUnitsSchema,
+});
+export type OwnerDashboardBranchEntry = z.infer<typeof OwnerDashboardBranchEntrySchema>;
+
+export const OwnerDashboardSchema = z.object({
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  branches: z.array(OwnerDashboardBranchEntrySchema),
+  totalRevenueMinor: MinorUnitsSchema,
+  totalEstimatedProfitMinor: MinorUnitsSchema,
+  totalTaxCollectedMinor: MinorUnitsSchema,
+});
+export type OwnerDashboard = z.infer<typeof OwnerDashboardSchema>;

@@ -7,9 +7,11 @@ import type {
   FoodCostVarianceReport,
   HourlySalesReport,
   OrderTypeSalesReport,
+  OwnerDashboard,
   PaymentBreakdown,
   PrepTimeReport,
   ProductSalesReport,
+  ProfitEstimate,
   PurchaseReport,
   RefundReport,
   StaffSalesReport,
@@ -17,6 +19,7 @@ import type {
   StockOnHandReport,
   StockValuationReport,
   SupplierActivityReport,
+  TaxReport,
   VoidReport,
   WastageReport,
 } from "@mezbaan/contracts";
@@ -122,6 +125,40 @@ export class ReportJobHandlersProvider implements OnModuleInit {
     this.reportsQueueService.registerHandler(ReportJobName.SalesByBranch, async (params: { restaurantId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<BranchSalesReport> => {
       const report = await this.salesReportsService.getSalesByBranch(params);
       return { ...report, entries: report.entries.map((entry) => ({ ...entry, grossSalesMinor: entry.grossSalesMinor.toString() })) };
+    });
+
+    this.reportsQueueService.registerHandler(ReportJobName.SalesTaxReport, async (params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<TaxReport> => {
+      const report = await this.salesReportsService.getTaxReport(params);
+      return {
+        ...report,
+        byRate: report.byRate.map((entry) => ({ ...entry, taxableSalesMinor: entry.taxableSalesMinor.toString(), taxCollectedMinor: entry.taxCollectedMinor.toString() })),
+        totalTaxableSalesMinor: report.totalTaxableSalesMinor.toString(),
+        totalTaxCollectedMinor: report.totalTaxCollectedMinor.toString(),
+      };
+    });
+
+    this.reportsQueueService.registerHandler(ReportJobName.SalesProfitEstimate, async (params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<ProfitEstimate> => {
+      const estimate = await this.salesReportsService.getProfitEstimate(params);
+      return {
+        ...estimate,
+        revenueMinor: estimate.revenueMinor.toString(),
+        foodCostMinor: estimate.foodCostMinor.toString(),
+        wastageCostMinor: estimate.wastageCostMinor.toString(),
+        refundsMinor: estimate.refundsMinor.toString(),
+        approvedExpensesMinor: estimate.approvedExpensesMinor.toString(),
+        estimatedProfitMinor: estimate.estimatedProfitMinor.toString(),
+      };
+    });
+
+    this.reportsQueueService.registerHandler(ReportJobName.SalesOwnerDashboard, async (params: { restaurantId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<OwnerDashboard> => {
+      const dashboard = await this.salesReportsService.getOwnerDashboard(params);
+      return {
+        ...dashboard,
+        branches: dashboard.branches.map((entry) => ({ ...entry, revenueMinor: entry.revenueMinor.toString(), estimatedProfitMinor: entry.estimatedProfitMinor.toString(), taxCollectedMinor: entry.taxCollectedMinor.toString() })),
+        totalRevenueMinor: dashboard.totalRevenueMinor.toString(),
+        totalEstimatedProfitMinor: dashboard.totalEstimatedProfitMinor.toString(),
+        totalTaxCollectedMinor: dashboard.totalTaxCollectedMinor.toString(),
+      };
     });
 
     this.reportsQueueService.registerHandler(ReportJobName.KitchenPrepTime, async (params: { restaurantId: string; branchId: string; businessDate: string }): Promise<PrepTimeReport> => {
