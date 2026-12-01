@@ -918,6 +918,8 @@ export {
   type AttachCustomerToOrder,
   ListCustomerOrdersQuerySchema,
   type ListCustomerOrdersQuery,
+  CustomerExportSchema,
+  type CustomerExport,
 } from "./customers.js";
 export {
   LoyaltySettingsSchema,
