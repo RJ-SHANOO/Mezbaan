@@ -74,6 +74,7 @@ export {
   type BranchQrSettingsRecord,
   type GetBranchQrSettingsParams,
   type SetQrOrderActorParams,
+  type SetQrApprovalRequiredParams,
 } from "./branch-qr-settings.service.js";
 export { BranchQrSettingsController } from "./branch-qr-settings.controller.js";
 export { BranchQrSettingsModule } from "./branch-qr-settings.module.js";
@@ -683,3 +684,13 @@ export { RateLimiterService } from "./rate-limiter.service.js";
 export { QrOrderingService, type PlaceQrOrderParams } from "./qr-ordering.service.js";
 export { QrOrderingController } from "./qr-ordering.controller.js";
 export { QrOrderingModule } from "./qr-ordering.module.js";
+export {
+  QrOrderSubmissionsService,
+  type QrOrderSubmissionRecord,
+  type QrOrderSubmissionItemRecord,
+  type ListQrOrderSubmissionsParams,
+  type ApproveQrOrderSubmissionParams,
+  type RejectQrOrderSubmissionParams,
+} from "./qr-order-submissions.service.js";
+export { QrOrderSubmissionsController } from "./qr-order-submissions.controller.js";
+export { QrOrderSubmissionsModule } from "./qr-order-submissions.module.js";

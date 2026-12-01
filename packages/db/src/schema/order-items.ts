@@ -5,6 +5,7 @@ import { orders } from "./orders.js";
 import { priceLists } from "./price-lists.js";
 import { productVariants } from "./product-variants.js";
 import { products } from "./products.js";
+import { qrOrderSubmissions } from "./qr-order-submissions.js";
 import { restaurants } from "./restaurants.js";
 import { tenantMatch } from "./rls.js";
 import { users } from "./users.js";
@@ -93,6 +94,12 @@ export const orderItems = pgTable(
     voidedByUserId: uuid("voided_by_user_id").references(() => users.id),
     voidReasonCode: text("void_reason_code"),
     voidApprovedByUserId: uuid("void_approved_by_user_id").references(() => users.id),
+    // P4-02: which QR-order review batch added this item, if any — null for
+    // every item a staff member added directly at the till. Lets
+    // QrOrderSubmissionsService.approve/reject act on exactly the items one
+    // submission added, never an earlier submission's (or a staff-added
+    // item) on the same still-open table order.
+    qrOrderSubmissionId: uuid("qr_order_submission_id").references(() => qrOrderSubmissions.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

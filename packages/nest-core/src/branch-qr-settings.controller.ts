@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Put, UnauthorizedException } from "@nestjs/common";
 import { z } from "zod";
-import { SetQrOrderActorSchema, type BranchQrSettings } from "@mezbaan/contracts";
+import { SetQrApprovalRequiredSchema, SetQrOrderActorSchema, type BranchQrSettings } from "@mezbaan/contracts";
 import { BranchQrSettingsService, type BranchQrSettingsRecord } from "./branch-qr-settings.service.js";
 import { RequirePermission } from "./permission.decorator.js";
 import { getTenantContext } from "./tenant-context.js";
@@ -13,6 +13,7 @@ function toResponse(settings: BranchQrSettingsRecord): BranchQrSettings {
     id: settings.id,
     branchId: settings.branchId,
     qrOrderActorUserId: settings.qrOrderActorUserId,
+    requireCashierApproval: settings.requireCashierApproval,
     createdAt: settings.createdAt.toISOString(),
     updatedAt: settings.updatedAt.toISOString(),
   };
@@ -38,6 +39,16 @@ export class BranchQrSettingsController {
     const { branchId } = parseOrBadRequest(BranchIdParamSchema, params);
     const request = parseOrBadRequest(SetQrOrderActorSchema, body);
     const settings = await this.branchQrSettingsService.setQrOrderActor({ ...request, restaurantId: tenant.restaurantId, branchId, actorUserId: tenant.userId });
+    return toResponse(settings);
+  }
+
+  @Put("qr-approval-required")
+  @RequirePermission("settings.manage")
+  async setApprovalRequired(@Param() params: unknown, @Body() body: unknown): Promise<BranchQrSettings> {
+    const tenant = requireTenant();
+    const { branchId } = parseOrBadRequest(BranchIdParamSchema, params);
+    const request = parseOrBadRequest(SetQrApprovalRequiredSchema, body);
+    const settings = await this.branchQrSettingsService.setApprovalRequired({ ...request, restaurantId: tenant.restaurantId, branchId, actorUserId: tenant.userId });
     return toResponse(settings);
   }
 }

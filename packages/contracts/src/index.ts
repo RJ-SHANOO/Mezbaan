@@ -27,7 +27,14 @@ export {
   type ApproveManagerPin,
 } from "./manager-pin.js";
 export { CreateBranchSchema, type CreateBranch, UpdateBranchSchema, type UpdateBranch, BranchSchema, type Branch } from "./branches.js";
-export { SetQrOrderActorSchema, type SetQrOrderActor, BranchQrSettingsSchema, type BranchQrSettings } from "./branch-qr-settings.js";
+export {
+  SetQrOrderActorSchema,
+  type SetQrOrderActor,
+  SetQrApprovalRequiredSchema,
+  type SetQrApprovalRequired,
+  BranchQrSettingsSchema,
+  type BranchQrSettings,
+} from "./branch-qr-settings.js";
 export {
   DeviceTypeSchema,
   type DeviceType,
@@ -894,3 +901,15 @@ export {
   QrOrderConfirmationSchema,
   type QrOrderConfirmation,
 } from "./qr-ordering.js";
+export {
+  QrOrderSubmissionStatusSchema,
+  type QrOrderSubmissionStatus,
+  ListQrOrderSubmissionsQuerySchema,
+  type ListQrOrderSubmissionsQuery,
+  QrOrderSubmissionItemSchema,
+  type QrOrderSubmissionItem,
+  QrOrderSubmissionSchema,
+  type QrOrderSubmission,
+  RejectQrOrderSubmissionSchema,
+  type RejectQrOrderSubmission,
+} from "./qr-order-submissions.js";

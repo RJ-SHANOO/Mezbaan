@@ -1,5 +1,5 @@
 import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { computeOrderTotal } from "./orders.service.js";
 import { schema, withTenant, type Database } from "@mezbaan/db";
 import type { PlaceQrOrderItem, PublicMenu, QrOrderConfirmation, QrTable } from "@mezbaan/contracts";
@@ -200,6 +200,32 @@ export class QrOrderingService {
         modifierOptionIds: item.modifierOptionIds,
       });
       addedItems.push(added);
+    }
+
+    // P4-02: record this placement as a reviewable submission, then either
+    // fire it to the kitchen right away or leave it for a cashier to
+    // approve — see qr-order-submissions.ts's own docs for why this is a
+    // whole-batch unit, not per item.
+    const requireCashierApproval = qrSettings.requireCashierApproval;
+    await withTenant(this.db, { restaurantId: table.restaurantId }, async (tx) => {
+      const submissionRows = await tx
+        .insert(schema.qrOrderSubmissions)
+        .values(
+          requireCashierApproval
+            ? { restaurantId: table.restaurantId, branchId: table.branchId, orderId }
+            : { restaurantId: table.restaurantId, branchId: table.branchId, orderId, status: "approved", approvedByUserId: actorUserId, approvedAt: new Date() },
+        )
+        .returning({ id: schema.qrOrderSubmissions.id });
+      const submission = submissionRows[0];
+      if (!submission) throw new Error("placeOrder: qr_order_submissions insert returned no row");
+
+      await tx
+        .update(schema.orderItems)
+        .set({ qrOrderSubmissionId: submission.id })
+        .where(inArray(schema.orderItems.id, addedItems.map((item) => item.id)));
+    });
+    if (!requireCashierApproval) {
+      await this.orderItemsService.fireItems({ restaurantId: table.restaurantId, actorUserId, orderId, itemIds: addedItems.map((item) => item.id) });
     }
 
     const allItems = await this.orderItemsService.list(table.restaurantId, orderId);

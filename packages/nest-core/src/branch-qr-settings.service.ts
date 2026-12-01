@@ -8,6 +8,7 @@ export interface BranchQrSettingsRecord {
   id: string;
   branchId: string;
   qrOrderActorUserId: string | null;
+  requireCashierApproval: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -22,6 +23,13 @@ export interface SetQrOrderActorParams {
   actorUserId: string;
   branchId: string;
   qrOrderActorUserId: string;
+}
+
+export interface SetQrApprovalRequiredParams {
+  restaurantId: string;
+  actorUserId: string;
+  branchId: string;
+  requireCashierApproval: boolean;
 }
 
 const BRANCH_NOT_FOUND = "Branch not found";
@@ -79,6 +87,38 @@ export class BranchQrSettingsService {
           targetType: "branch_qr_settings",
           targetId: settings.id,
           metadata: { qrOrderActorUserId: params.qrOrderActorUserId },
+        },
+        tx,
+      );
+      return settings;
+    });
+  }
+
+  /** Same upsert shape as setQrOrderActor, but a branch that's never configured anything still gets a real row here (the column's own `true` default), rather than needing a row to exist just to mean "required." */
+  async setApprovalRequired(params: SetQrApprovalRequiredParams): Promise<BranchQrSettingsRecord> {
+    return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
+      const branchRows = await tx.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.id, params.branchId));
+      if (!branchRows[0]) throw new NotFoundException(BRANCH_NOT_FOUND);
+
+      const rows = await tx
+        .insert(schema.branchQrSettings)
+        .values({ restaurantId: params.restaurantId, branchId: params.branchId, requireCashierApproval: params.requireCashierApproval })
+        .onConflictDoUpdate({
+          target: schema.branchQrSettings.branchId,
+          set: { requireCashierApproval: params.requireCashierApproval, updatedAt: new Date() },
+        })
+        .returning();
+      const settings = rows[0];
+      if (!settings) throw new Error("setApprovalRequired: upsert returned no row");
+
+      await this.auditLogService.record(
+        {
+          restaurantId: params.restaurantId,
+          branchId: params.branchId,
+          actorUserId: params.actorUserId,
+          action: params.requireCashierApproval ? "branch_qr_settings.approval_required_on" : "branch_qr_settings.approval_required_off",
+          targetType: "branch_qr_settings",
+          targetId: settings.id,
         },
         tx,
       );

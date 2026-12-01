@@ -1,4 +1,4 @@
-import { pgPolicy, pgTable, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, pgPolicy, pgTable, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { branches } from "./branches.js";
 import { restaurants } from "./restaurants.js";
 import { tenantMatch } from "./rls.js";
@@ -31,6 +31,12 @@ export const branchQrSettings = pgTable(
       .notNull()
       .references(() => branches.id),
     qrOrderActorUserId: uuid("qr_order_actor_user_id").references(() => users.id),
+    // P4-02: the safer default — a brand-new QR-ordering channel starts
+    // with every order going through a cashier's eyes before it reaches
+    // the kitchen, same "unconfigured means the stricter path" convention
+    // discount_limit_settings/wastage_limit_settings already use. A
+    // restaurant opts out explicitly, rather than opting in.
+    requireCashierApproval: boolean("require_cashier_approval").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
