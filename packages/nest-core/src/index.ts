@@ -461,6 +461,28 @@ export {
   type EarnForInvoiceParams,
 } from "./loyalty.service.js";
 export { LoyaltyAccountController } from "./loyalty-account.controller.js";
+export { ExpenseCategoriesService, type ExpenseCategoryRecord, type CreateExpenseCategoryParams, type UpdateExpenseCategoryParams } from "./expense-categories.service.js";
+export { ExpenseCategoriesController } from "./expense-categories.controller.js";
+export {
+  BranchExpensesService,
+  type BranchExpenseRecord,
+  type BranchExpenseStatus,
+  type CreateBranchExpenseParams,
+  type UpdateBranchExpenseParams,
+  type ListBranchExpensesParams,
+  type ApproveBranchExpenseParams,
+  type RejectBranchExpenseParams,
+} from "./branch-expenses.service.js";
+export { BranchExpensesController, toExpenseResponse } from "./branch-expenses.controller.js";
+export {
+  ExpenseAttachmentsService,
+  type ExpenseAttachmentRecord,
+  type UploadExpenseAttachmentParams,
+  type DeleteExpenseAttachmentParams,
+  MAX_ATTACHMENT_BYTES,
+} from "./expense-attachments.service.js";
+export { ExpenseAttachmentsController } from "./expense-attachments.controller.js";
+export { ExpensesModule } from "./expenses.module.js";
 export { ShiftsService, type DenominationCount, type ShiftRecord, type OpenShiftParams, type CloseShiftParams } from "./shifts.service.js";
 export { ShiftsController } from "./shifts.controller.js";
 export {

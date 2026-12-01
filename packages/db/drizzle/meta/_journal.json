@@ -540,6 +540,13 @@
       "when": 1796119486477,
       "tag": "0076_open_famine",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796125857617,
+      "tag": "0077_worthless_warstar",
+      "breakpoints": true
     }
   ]
 }

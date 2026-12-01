@@ -102,3 +102,6 @@ export { recipeItems } from "./recipe-items.js";
 export { customers } from "./customers.js";
 export { loyaltySettings } from "./loyalty-settings.js";
 export { loyaltyLedgerEntries } from "./loyalty-ledger-entries.js";
+export { expenseCategories } from "./expense-categories.js";
+export { branchExpenses } from "./branch-expenses.js";
+export { expenseAttachments } from "./expense-attachments.js";
