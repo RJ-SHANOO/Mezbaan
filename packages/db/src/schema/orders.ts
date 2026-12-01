@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, check, integer, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { branches } from "./branches.js";
+import { customers } from "./customers.js";
 import { diningTables } from "./dining-tables.js";
 import { restaurants } from "./restaurants.js";
 import { tenantMatch } from "./rls.js";
@@ -43,6 +44,11 @@ export const orders = pgTable(
     openedByUserId: uuid("opened_by_user_id")
       .notNull()
       .references(() => users.id),
+    // P4-04: optional — most orders have no customer attached at all.
+    // Set via a dedicated attach/detach action (OrdersService.setCustomer),
+    // not at order creation, so an order already in progress can still gain
+    // a customer once the cashier asks for one.
+    customerId: uuid("customer_id").references(() => customers.id),
     // P2-22: a bill-level discount — same shape and reasoning as order_items'
     // own discount columns (at most one of percent/amount, never mutates any
     // priced field directly). Only meaningful for a whole-order invoice

@@ -5,6 +5,8 @@ import {
   CommissionService,
   DbModule,
   HealthController,
+  LoyaltySettingsService,
+  LoyaltyService,
   MetricsController,
   NegativeStockFlagsService,
   OutboxModule,
@@ -19,6 +21,7 @@ import {
   TaxSettingsService,
 } from "@mezbaan/nest-core";
 import { CommissionHandlerProvider } from "./commission-handler.provider.js";
+import { LoyaltyEarnHandlerProvider } from "./loyalty-earn-handler.provider.js";
 import { ReconciliationHandlerProvider } from "./reconciliation-handler.provider.js";
 import { SalesStockDeductionHandlerProvider } from "./sales-stock-deduction-handler.provider.js";
 
@@ -35,7 +38,8 @@ const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_passwor
 // itself against "invoice.generated" in its own onModuleInit (see that
 // file for why `handlers` below stays empty rather than listing it there
 // directly). P3-17's SalesStockDeductionHandlerProvider registers against
-// the separate "invoice.stock_deduct" event the same way. Every other
+// the separate "invoice.stock_deduct" event the same way, and P4-04's
+// LoyaltyEarnHandlerProvider against "invoice.loyalty_earn". Every other
 // event type still has no handler, which still goes through the normal
 // retry/dead-letter path (rule 16) rather than being skipped.
 @Module({
@@ -61,6 +65,9 @@ const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_passwor
     SalesStockDeductionHandlerProvider,
     CommissionService,
     CommissionHandlerProvider,
+    LoyaltySettingsService,
+    LoyaltyService,
+    LoyaltyEarnHandlerProvider,
   ],
 })
 export class AppModule {}

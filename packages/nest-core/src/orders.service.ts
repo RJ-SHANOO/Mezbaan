@@ -41,6 +41,8 @@ export interface OrderRecord {
   status: OrderStatus;
   currency: string;
   openedByUserId: string;
+  /** P4-04: set via OrdersService.setCustomer, not at creation — most orders never gain one. */
+  customerId: string | null;
   /** P2-22: at most one of these two is set — see DiscountsService.applyBillDiscount. */
   discountPercentBasisPoints: number | null;
   discountAmountMinor: bigint | null;
@@ -77,6 +79,13 @@ export interface OrderActionParams {
   orderId: string;
   actorUserId: string;
   reason?: string;
+}
+
+export interface SetOrderCustomerParams {
+  restaurantId: string;
+  orderId: string;
+  actorUserId: string;
+  customerId: string | null;
 }
 
 export interface OrderTab {
@@ -119,6 +128,7 @@ export interface SplitTableResult {
 }
 
 const ORDER_NOT_FOUND = "Order not found";
+const CUSTOMER_NOT_FOUND = "Customer not found";
 const TABLE_NOT_FOUND = "Table not found";
 const EXACTLY_DINE_IN_HAS_TABLE = "a dine-in order requires a tableId, and only a dine-in order may have one";
 const TABLE_ALREADY_OPEN = "this table already has an open order";
@@ -257,6 +267,44 @@ export class OrdersService {
   /** P2-14: resume a parked ticket. */
   async recall(params: OrderActionParams): Promise<OrderRecord> {
     return this.transition(params, "open", "order.recalled", { freesTable: false });
+  }
+
+  /** P4-04: attach (or, with customerId: null, detach) a customer to/from this order — independent of status, so a held or already-closed order can still carry the attribution. */
+  async setCustomer(params: SetOrderCustomerParams): Promise<OrderRecord> {
+    return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
+      const existingRows = await tx.select().from(schema.orders).where(and(eq(schema.orders.id, params.orderId), eq(schema.orders.restaurantId, params.restaurantId)));
+      const existing = existingRows[0];
+      if (!existing) throw new NotFoundException(ORDER_NOT_FOUND);
+
+      if (params.customerId !== null) {
+        const customerRows = await tx
+          .select({ id: schema.customers.id })
+          .from(schema.customers)
+          .where(and(eq(schema.customers.id, params.customerId), eq(schema.customers.restaurantId, params.restaurantId)));
+        if (!customerRows[0]) throw new NotFoundException(CUSTOMER_NOT_FOUND);
+      }
+
+      const rows = await tx
+        .update(schema.orders)
+        .set({ customerId: params.customerId, updatedAt: new Date() })
+        .where(eq(schema.orders.id, params.orderId))
+        .returning();
+      const order = rows[0];
+      if (!order) throw new NotFoundException(ORDER_NOT_FOUND);
+
+      await this.auditLogService.record(
+        {
+          restaurantId: params.restaurantId,
+          actorUserId: params.actorUserId,
+          action: params.customerId !== null ? "order.customer_attached" : "order.customer_detached",
+          targetType: "order",
+          targetId: order.id,
+          metadata: { customerId: params.customerId },
+        },
+        tx,
+      );
+      return order;
+    });
   }
 
   private async transition(

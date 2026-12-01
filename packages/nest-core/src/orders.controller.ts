@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, UnauthorizedException } from "@nestjs/common";
 import { z } from "zod";
 import {
+  AttachCustomerToOrderSchema,
   CancelOrderSchema,
   CreateOrderSchema,
   HoldOrderSchema,
@@ -30,7 +31,7 @@ import { parseOrBadRequest } from "./validation.js";
 
 const OrderIdParamSchema = z.object({ id: z.string().uuid() });
 
-function toOrderResponse(order: OrderRecord): Order {
+export function toOrderResponse(order: OrderRecord): Order {
   return {
     id: order.id,
     branchId: order.branchId,
@@ -39,6 +40,7 @@ function toOrderResponse(order: OrderRecord): Order {
     status: order.status,
     currency: order.currency,
     openedByUserId: order.openedByUserId,
+    customerId: order.customerId,
     discountPercentBasisPoints: order.discountPercentBasisPoints,
     discountAmountMinor: order.discountAmountMinor?.toString() ?? null,
     discountReasonCode: order.discountReasonCode,
@@ -184,6 +186,17 @@ export class OrdersController {
       targetTableId: request.targetTableId,
     });
     return toMergeResultResponse(result);
+  }
+
+  /** P4-04: attach (or, with customerId: null, detach) a customer to/from this order. */
+  @Post(":id/customer")
+  @RequirePermission("pos.sell")
+  async setCustomer(@Param() params: unknown, @Body() body: unknown): Promise<Order> {
+    const tenant = requireTenant();
+    const { id } = parseOrBadRequest(OrderIdParamSchema, params);
+    const request = parseOrBadRequest(AttachCustomerToOrderSchema, body);
+    const order = await this.ordersService.setCustomer({ restaurantId: tenant.restaurantId, orderId: id, actorUserId: tenant.userId, customerId: request.customerId });
+    return toOrderResponse(order);
   }
 
   /** P2-08: split the given items off this order onto a new order at a different, currently-free table. */

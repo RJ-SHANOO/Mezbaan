@@ -846,6 +846,38 @@ export {
   type CreditLedgerEntryPage,
 } from "./credit-customers.js";
 export {
+  CreateCustomerSchema,
+  type CreateCustomer,
+  UpdateCustomerSchema,
+  type UpdateCustomer,
+  CustomerSchema,
+  type Customer,
+  ListCustomersQuerySchema,
+  type ListCustomersQuery,
+  CustomerPageSchema,
+  type CustomerPage,
+  AttachCustomerToOrderSchema,
+  type AttachCustomerToOrder,
+  ListCustomerOrdersQuerySchema,
+  type ListCustomerOrdersQuery,
+} from "./customers.js";
+export {
+  LoyaltySettingsSchema,
+  type LoyaltySettings,
+  SetLoyaltySettingsSchema,
+  type SetLoyaltySettings,
+  LoyaltyBalanceSchema,
+  type LoyaltyBalance,
+  RedeemLoyaltyPointsSchema,
+  type RedeemLoyaltyPoints,
+  LoyaltyLedgerEntrySchema,
+  type LoyaltyLedgerEntry,
+  ListLoyaltyLedgerQuerySchema,
+  type ListLoyaltyLedgerQuery,
+  LoyaltyLedgerEntryPageSchema,
+  type LoyaltyLedgerEntryPage,
+} from "./loyalty.js";
+export {
   SetRefundReasonCodeSchema,
   type SetRefundReasonCode,
   RefundReasonCodeSchema,

@@ -11,6 +11,10 @@ import { CombosService } from "./combos.service.js";
 import { CashMovementReasonCodesController } from "./cash-movements.controller.js";
 import { CashMovementsService } from "./cash-movements.service.js";
 import { CreditCustomersController } from "./credit-customers.controller.js";
+import { CustomersController } from "./customers.controller.js";
+import { CustomersService } from "./customers.service.js";
+import { LoyaltySettingsController } from "./loyalty-settings.controller.js";
+import { LoyaltySettingsService } from "./loyalty-settings.service.js";
 import { ReceiptSettingsController } from "./receipt-settings.controller.js";
 import { ReceiptSettingsService } from "./receipt-settings.service.js";
 import { CreditCustomersService } from "./credit-customers.service.js";
@@ -88,6 +92,8 @@ export class CatalogModule {
         CreditCustomersController,
         CashMovementReasonCodesController,
         ReceiptSettingsController,
+        CustomersController,
+        LoyaltySettingsController,
       ],
       providers: [
         CategoriesService,
@@ -114,6 +120,8 @@ export class CatalogModule {
         CreditCustomersService,
         CashMovementsService,
         ReceiptSettingsService,
+        CustomersService,
+        LoyaltySettingsService,
         ManagerPinService,
         PermissionsService,
         { provide: MANAGER_PIN_OPTIONS, useValue: {} },
@@ -151,6 +159,8 @@ export class CatalogModule {
         CreditCustomersService,
         CashMovementsService,
         ReceiptSettingsService,
+        CustomersService,
+        LoyaltySettingsService,
       ],
     };
   }

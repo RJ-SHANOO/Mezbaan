@@ -526,6 +526,13 @@
       "when": 1796113254444,
       "tag": "0074_majestic_captain_cross",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796116698915,
+      "tag": "0075_regular_scream",
+      "breakpoints": true
     }
   ]
 }

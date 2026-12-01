@@ -247,6 +247,14 @@ export class InvoicesService {
         { restaurantId: params.restaurantId, aggregateType: "invoice", aggregateId: invoice.id, eventType: "invoice.stock_deduct", payload: { invoiceId: invoice.id } },
         tx,
       );
+      // P4-04: a third, separate event, same reasoning as invoice.stock_deduct —
+      // LoyaltyService is its own handler, independent of both the others. A
+      // no-op (no customer on the order, or the program isn't enabled) is
+      // decided by the handler itself, not here.
+      await this.outboxService?.record(
+        { restaurantId: params.restaurantId, aggregateType: "invoice", aggregateId: invoice.id, eventType: "invoice.loyalty_earn", payload: { invoiceId: invoice.id } },
+        tx,
+      );
 
       return toInvoiceRecord(invoice);
     });

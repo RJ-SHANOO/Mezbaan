@@ -7,6 +7,11 @@ import { CashMovementReasonCodesController } from "./cash-movements.controller.j
 import { CashMovementsService } from "./cash-movements.service.js";
 import { CreditAccountController, CreditCustomerLookupController } from "./credit-account.controller.js";
 import { CreditCustomersService } from "./credit-customers.service.js";
+import { CustomerLookupController } from "./customer-lookup.controller.js";
+import { CustomersService } from "./customers.service.js";
+import { LoyaltyAccountController } from "./loyalty-account.controller.js";
+import { LoyaltyService } from "./loyalty.service.js";
+import { LoyaltySettingsService } from "./loyalty-settings.service.js";
 import { DeliveryDetailsController } from "./delivery-details.controller.js";
 import { DeliveryDetailsService } from "./delivery-details.service.js";
 import { DeliveryRidersController } from "./delivery-riders.controller.js";
@@ -91,6 +96,8 @@ export class OrdersModule {
         RefundReasonCodesController,
         CreditCustomerLookupController,
         CreditAccountController,
+        CustomerLookupController,
+        LoyaltyAccountController,
         ShiftsController,
         CashDrawerController,
         CashMovementReasonCodesController,
@@ -114,6 +121,9 @@ export class OrdersModule {
         VoidsService,
         RefundsService,
         CreditCustomersService,
+        CustomersService,
+        LoyaltySettingsService,
+        LoyaltyService,
         ShiftsService,
         CashMovementsService,
         ShiftReportsService,
@@ -146,7 +156,7 @@ export class OrdersModule {
         NegativeStockFlagsService,
         StockLedgerService,
       ],
-      exports: [OrdersService, DeliveryRidersService, DeliveryDetailsService, OrderItemsService, InvoicesService, PaymentsService, DiscountsService, VoidsService, RefundsService, CreditCustomersService, ShiftsService, CashMovementsService, ShiftReportsService, BusinessDaysService, ReceiptSettingsService],
+      exports: [OrdersService, DeliveryRidersService, DeliveryDetailsService, OrderItemsService, InvoicesService, PaymentsService, DiscountsService, VoidsService, RefundsService, CreditCustomersService, CustomersService, LoyaltyService, ShiftsService, CashMovementsService, ShiftReportsService, BusinessDaysService, ReceiptSettingsService],
     };
   }
 }

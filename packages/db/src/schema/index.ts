@@ -99,3 +99,6 @@ export { stockLevels } from "./stock-levels.js";
 export { negativeStockFlags } from "./negative-stock-flags.js";
 export { recipes } from "./recipes.js";
 export { recipeItems } from "./recipe-items.js";
+export { customers } from "./customers.js";
+export { loyaltySettings } from "./loyalty-settings.js";
+export { loyaltyLedgerEntries } from "./loyalty-ledger-entries.js";

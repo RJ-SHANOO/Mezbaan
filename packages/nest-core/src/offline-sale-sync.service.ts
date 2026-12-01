@@ -177,5 +177,13 @@ export class OfflineSaleSyncService {
       { restaurantId: params.restaurantId, aggregateType: "invoice", aggregateId: invoice.id, eventType: "invoice.stock_deduct", payload: { invoiceId: invoice.id } },
       tx,
     );
+    // P4-04: same reasoning again — an offline sale has no customer attached
+    // today (no POS UI for it yet), so this will always be a no-op in
+    // practice, but the event still needs enqueuing here too for the day
+    // that gap closes, same as invoice.stock_deduct above.
+    await this.outboxService?.record(
+      { restaurantId: params.restaurantId, aggregateType: "invoice", aggregateId: invoice.id, eventType: "invoice.loyalty_earn", payload: { invoiceId: invoice.id } },
+      tx,
+    );
   }
 }

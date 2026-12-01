@@ -68,6 +68,7 @@ export const OrderSchema = z.object({
   status: OrderStatusSchema,
   currency: CurrencyCodeSchema,
   openedByUserId: z.string().uuid(),
+  customerId: z.string().uuid().nullable(),
   discountPercentBasisPoints: z.number().int().nullable(),
   discountAmountMinor: MinorUnitsSchema.nullable(),
   discountReasonCode: z.string().nullable(),

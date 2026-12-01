@@ -325,6 +325,7 @@ export {
   type MergeTablesResult,
   type SplitTableParams,
   type SplitTableResult,
+  type SetOrderCustomerParams,
   computeOrderTotal,
 } from "./orders.service.js";
 export { OrdersController, TableTabController } from "./orders.controller.js";
@@ -432,6 +433,31 @@ export {
 } from "./credit-customers.service.js";
 export { CreditCustomersController } from "./credit-customers.controller.js";
 export { CreditCustomerLookupController, CreditAccountController } from "./credit-account.controller.js";
+export {
+  CustomersService,
+  type CustomerRecord,
+  type CreateCustomerParams,
+  type UpdateCustomerParams,
+  type ListCustomersParams,
+  type GetCustomerOrderHistoryParams,
+} from "./customers.service.js";
+export { CustomersController, toCustomerResponse } from "./customers.controller.js";
+export { CustomerLookupController } from "./customer-lookup.controller.js";
+export {
+  LoyaltySettingsService,
+  type LoyaltySettingsRecord,
+  type SetLoyaltySettingsParams,
+} from "./loyalty-settings.service.js";
+export { LoyaltySettingsController } from "./loyalty-settings.controller.js";
+export {
+  LoyaltyService,
+  type LoyaltyLedgerEntryRecord,
+  type GetLoyaltyBalanceParams,
+  type ListLoyaltyLedgerParams,
+  type RedeemLoyaltyPointsParams,
+  type EarnForInvoiceParams,
+} from "./loyalty.service.js";
+export { LoyaltyAccountController } from "./loyalty-account.controller.js";
 export { ShiftsService, type DenominationCount, type ShiftRecord, type OpenShiftParams, type CloseShiftParams } from "./shifts.service.js";
 export { ShiftsController } from "./shifts.controller.js";
 export {
