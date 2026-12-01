@@ -533,6 +533,13 @@
       "when": 1796116698915,
       "tag": "0075_regular_scream",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796119486477,
+      "tag": "0076_open_famine",
+      "breakpoints": true
     }
   ]
 }

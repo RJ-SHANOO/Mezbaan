@@ -440,6 +440,9 @@ export {
   type UpdateCustomerParams,
   type ListCustomersParams,
   type GetCustomerOrderHistoryParams,
+  type AnonymizeCustomerParams,
+  type ExportCustomerDataParams,
+  type CustomerExportRecord,
 } from "./customers.service.js";
 export { CustomersController, toCustomerResponse } from "./customers.controller.js";
 export { CustomerLookupController } from "./customer-lookup.controller.js";

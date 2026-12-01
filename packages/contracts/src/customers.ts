@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { LoyaltyLedgerEntrySchema } from "./loyalty.js";
+import { OrderSchema } from "./orders.js";
 import { pageResponseSchema } from "./pagination.js";
 
 export const CreateCustomerSchema = z.object({
@@ -25,6 +27,8 @@ export const CustomerSchema = z.object({
   email: z.string().nullable(),
   notes: z.string().nullable(),
   isActive: z.boolean(),
+  isAnonymized: z.boolean(),
+  anonymizedAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -51,3 +55,14 @@ export const ListCustomerOrdersQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 export type ListCustomerOrdersQuery = z.infer<typeof ListCustomerOrdersQuerySchema>;
+
+/** P4-05: a full, unpaginated bundle of everything tied to one customer — a
+ * data-subject export request, not a UI listing, so there's no cursor here
+ * unlike the paginated order-history/ledger endpoints. */
+export const CustomerExportSchema = z.object({
+  customer: CustomerSchema,
+  orders: z.array(OrderSchema),
+  loyaltyLedger: z.array(LoyaltyLedgerEntrySchema),
+  exportedAt: z.string(),
+});
+export type CustomerExport = z.infer<typeof CustomerExportSchema>;

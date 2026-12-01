@@ -6,12 +6,13 @@ import {
   ListCustomersQuerySchema,
   UpdateCustomerSchema,
   type Customer,
+  type CustomerExport,
   type CustomerPage,
   type OrderPage,
 } from "@mezbaan/contracts";
 import { getTenantContext } from "./tenant-context.js";
 import { RequirePermission } from "./permission.decorator.js";
-import { CustomersService, type CustomerRecord } from "./customers.service.js";
+import { CustomersService, type CustomerExportRecord, type CustomerRecord } from "./customers.service.js";
 import { toOrderResponse } from "./orders.controller.js";
 import { parseOrBadRequest } from "./validation.js";
 
@@ -25,8 +26,28 @@ export function toCustomerResponse(row: CustomerRecord): Customer {
     email: row.email,
     notes: row.notes,
     isActive: row.isActive,
+    isAnonymized: row.isAnonymized,
+    anonymizedAt: row.anonymizedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toExportResponse(record: CustomerExportRecord): CustomerExport {
+  return {
+    customer: toCustomerResponse(record.customer),
+    orders: record.orders.map(toOrderResponse),
+    loyaltyLedger: record.loyaltyLedger.map((entry) => ({
+      id: entry.id,
+      customerId: record.customer.id,
+      entryType: entry.entryType,
+      points: entry.points.toString(),
+      invoiceId: entry.invoiceId,
+      note: entry.note,
+      actorUserId: entry.actorUserId,
+      createdAt: entry.createdAt.toISOString(),
+    })),
+    exportedAt: record.exportedAt.toISOString(),
   };
 }
 
@@ -82,6 +103,26 @@ export class CustomersController {
     const request = parseOrBadRequest(ListCustomerOrdersQuerySchema, query);
     const page = await this.customersService.getOrderHistory({ restaurantId: tenant.restaurantId, customerId: id, cursor: request.cursor, limit: request.limit });
     return { items: page.items.map(toOrderResponse), nextCursor: page.nextCursor };
+  }
+
+  /** P4-05: a full, unpaginated data-subject export. */
+  @Get(":id/export")
+  @RequirePermission("customers.manage")
+  async exportData(@Param() params: unknown): Promise<CustomerExport> {
+    const tenant = requireTenant();
+    const { id } = parseOrBadRequest(CustomerIdParamSchema, params);
+    const record = await this.customersService.exportData({ restaurantId: tenant.restaurantId, customerId: id });
+    return toExportResponse(record);
+  }
+
+  /** P4-05: a right-to-be-forgotten request — anonymizes the profile in place, never deletes it (see CustomersService's own docs for why). */
+  @Post(":id/anonymize")
+  @RequirePermission("customers.manage")
+  async anonymize(@Param() params: unknown): Promise<Customer> {
+    const tenant = requireTenant();
+    const { id } = parseOrBadRequest(CustomerIdParamSchema, params);
+    const customer = await this.customersService.anonymize({ restaurantId: tenant.restaurantId, actorUserId: tenant.userId, customerId: id });
+    return toCustomerResponse(customer);
   }
 }
 
