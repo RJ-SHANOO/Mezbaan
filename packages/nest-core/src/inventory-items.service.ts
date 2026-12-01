@@ -13,6 +13,7 @@ export interface InventoryItemRecord {
   baseUnitId: string;
   purchaseUnitId: string | null;
   itemType: "raw" | "semi_finished";
+  tracksExpiry: boolean;
   status: "active" | "inactive";
   createdAt: Date;
   updatedAt: Date;
@@ -28,6 +29,7 @@ export interface CreateInventoryItemParams {
   baseUnitId: string;
   purchaseUnitId?: string;
   itemType?: "raw" | "semi_finished";
+  tracksExpiry?: boolean;
 }
 
 export interface UpdateInventoryItemParams {
@@ -41,6 +43,7 @@ export interface UpdateInventoryItemParams {
   baseUnitId?: string;
   purchaseUnitId?: string | null;
   itemType?: "raw" | "semi_finished";
+  tracksExpiry?: boolean;
   status?: "active" | "inactive";
 }
 
@@ -91,6 +94,7 @@ export class InventoryItemsService {
           baseUnitId: params.baseUnitId,
           purchaseUnitId: params.purchaseUnitId ?? null,
           itemType: params.itemType ?? "raw",
+          tracksExpiry: params.tracksExpiry ?? false,
         })
         .returning();
       const item = rows[0];
@@ -129,6 +133,7 @@ export class InventoryItemsService {
           ...(params.baseUnitId !== undefined && { baseUnitId: params.baseUnitId }),
           ...(params.purchaseUnitId !== undefined && { purchaseUnitId: params.purchaseUnitId }),
           ...(params.itemType !== undefined && { itemType: params.itemType }),
+          ...(params.tracksExpiry !== undefined && { tracksExpiry: params.tracksExpiry }),
           ...(params.status !== undefined && { status: params.status }),
           updatedAt: new Date(),
         })

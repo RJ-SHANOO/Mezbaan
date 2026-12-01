@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { inventoryCategories } from "./inventory-categories.js";
 import { restaurants } from "./restaurants.js";
 import { tenantMatch } from "./rls.js";
@@ -30,6 +30,15 @@ import { units } from "./units.js";
  * saying what it's made from. RecipesService enforces that only a
  * "semi_finished" item may own a recipe — a plain CHECK constraint can't
  * reach across tables to verify that, so it's a service-layer rule.
+ *
+ * P4-11: `tracksExpiry` opts an item into batch/expiry tracking
+ * (inventory_batches) — off by default, same "unconfigured means the
+ * safer/off state" convention discount/wastage limits already use, since
+ * most stock items (napkins, cutlery) have no real expiry to track and
+ * forcing a batch number/expiry date onto every receipt would be noise.
+ * GoodsReceivedNotesService requires an expiryDate on a line for an item
+ * with this set; every other item keeps receiving stock the plain,
+ * unbatched way it always has.
  */
 export const inventoryItems = pgTable(
   "inventory_items",
@@ -51,6 +60,7 @@ export const inventoryItems = pgTable(
     itemType: text("item_type", { enum: ["raw", "semi_finished"] })
       .notNull()
       .default("raw"),
+    tracksExpiry: boolean("tracks_expiry").notNull().default(false),
     status: text("status", { enum: ["active", "inactive"] })
       .notNull()
       .default("active"),

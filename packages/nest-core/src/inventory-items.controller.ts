@@ -18,6 +18,7 @@ function toItemResponse(item: InventoryItemRecord): InventoryItem {
     baseUnitId: item.baseUnitId,
     purchaseUnitId: item.purchaseUnitId,
     itemType: item.itemType,
+    tracksExpiry: item.tracksExpiry,
     status: item.status,
     createdAt: item.createdAt.toISOString(),
     updatedAt: item.updatedAt.toISOString(),

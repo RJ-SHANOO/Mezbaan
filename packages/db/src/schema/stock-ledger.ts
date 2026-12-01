@@ -1,6 +1,7 @@
 import { bigint, index, numeric, pgPolicy, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { branches } from "./branches.js";
 import { invoices } from "./invoices.js";
+import { inventoryBatches } from "./inventory-batches.js";
 import { inventoryItems } from "./inventory-items.js";
 import { restaurants } from "./restaurants.js";
 import { tenantMatch } from "./rls.js";
@@ -63,6 +64,17 @@ import { users } from "./users.js";
  * exists before deduction runs. Still no reference for a purchase order or
  * stock count (P3-21/P3-26 respectively); `note` remains the free-text
  * placeholder for those until a real typed reference is worth adding.
+ *
+ * P4-11: `batchId` links a movement to the specific inventory_batches row
+ * it created (an increase — InventoryBatchesService.receiveBatch stamps
+ * this on the "purchase"/"adjustment" row for the batch it just inserted)
+ * or consumed from (a decrease — any caller of recordMovementInTx that
+ * already knows which batch, typically via suggestFefoConsumption's own
+ * suggestion). Null for an item that doesn't track expiry, and still null
+ * for most existing decrease paths (P3-17's sale deduction, P3-16's
+ * production, P3-18's void/refund disposition) — none of those pass a
+ * batchId yet, a real, named gap (see docs/task-log.md#p4-11), not a bug;
+ * recordMovementInTx never requires one.
  */
 export const stockLedger = pgTable(
   "stock_ledger",
@@ -87,6 +99,7 @@ export const stockLedger = pgTable(
     transferGroupId: uuid("transfer_group_id"),
     productionBatchId: uuid("production_batch_id"),
     invoiceId: uuid("invoice_id").references(() => invoices.id),
+    batchId: uuid("batch_id").references(() => inventoryBatches.id),
     unitCostMinor: bigint("unit_cost_minor", { mode: "bigint" }),
     currency: text("currency"),
     note: text("note"),

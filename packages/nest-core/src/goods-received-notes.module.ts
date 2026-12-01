@@ -2,6 +2,7 @@ import { Module, type DynamicModule } from "@nestjs/common";
 import { AuditLogService } from "./audit-log.service.js";
 import { GoodsReceivedNotesController, GoodsRejectionReasonCodesController, PurchaseOrderGoodsReceivedNotesController } from "./goods-received-notes.controller.js";
 import { GoodsReceivedNotesService } from "./goods-received-notes.service.js";
+import { InventoryBatchesService } from "./inventory-batches.service.js";
 import { NegativeStockFlagsService } from "./negative-stock-flags.service.js";
 import { StockLedgerService } from "./stock-ledger.service.js";
 import { StockLevelsService } from "./stock-levels.service.js";
@@ -21,7 +22,7 @@ export class GoodsReceivedNotesModule {
     return {
       module: GoodsReceivedNotesModule,
       controllers: [GoodsReceivedNotesController, GoodsRejectionReasonCodesController, PurchaseOrderGoodsReceivedNotesController],
-      providers: [GoodsReceivedNotesService, AuditLogService, StockLevelsService, NegativeStockFlagsService, StockLedgerService],
+      providers: [GoodsReceivedNotesService, AuditLogService, StockLevelsService, NegativeStockFlagsService, StockLedgerService, InventoryBatchesService],
       exports: [GoodsReceivedNotesService],
     };
   }

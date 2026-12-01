@@ -72,6 +72,8 @@ export const CreateInventoryItemSchema = z.object({
   baseUnitId: z.string().uuid(),
   purchaseUnitId: z.string().uuid().optional(),
   itemType: InventoryItemTypeSchema.optional(),
+  // P4-11: opts this item into batch/expiry tracking — off by default.
+  tracksExpiry: z.boolean().optional(),
 });
 export type CreateInventoryItem = z.infer<typeof CreateInventoryItemSchema>;
 
@@ -83,6 +85,7 @@ export const UpdateInventoryItemSchema = z.object({
   baseUnitId: z.string().uuid().optional(),
   purchaseUnitId: z.string().uuid().nullable().optional(),
   itemType: InventoryItemTypeSchema.optional(),
+  tracksExpiry: z.boolean().optional(),
   status: InventoryStatusSchema.optional(),
 });
 export type UpdateInventoryItem = z.infer<typeof UpdateInventoryItemSchema>;
@@ -96,6 +99,7 @@ export const InventoryItemSchema = z.object({
   baseUnitId: z.string().uuid(),
   purchaseUnitId: z.string().uuid().nullable(),
   itemType: InventoryItemTypeSchema,
+  tracksExpiry: z.boolean(),
   status: InventoryStatusSchema,
   createdAt: z.string(),
   updatedAt: z.string(),

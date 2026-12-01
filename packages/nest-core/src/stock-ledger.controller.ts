@@ -24,6 +24,7 @@ function toMovementResponse(movement: StockMovementRecord): StockMovement {
     transferGroupId: movement.transferGroupId,
     productionBatchId: movement.productionBatchId,
     invoiceId: movement.invoiceId,
+    batchId: movement.batchId,
     unitCostMinor: movement.unitCostMinor?.toString() ?? null,
     currency: movement.currency,
     note: movement.note,

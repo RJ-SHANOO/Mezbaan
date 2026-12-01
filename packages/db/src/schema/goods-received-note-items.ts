@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, check, index, numeric, pgPolicy, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { goodsReceivedNotes } from "./goods-received-notes.js";
+import { inventoryBatches } from "./inventory-batches.js";
 import { inventoryItems } from "./inventory-items.js";
 import { purchaseOrderItems } from "./purchase-order-items.js";
 import { restaurants } from "./restaurants.js";
@@ -24,6 +25,14 @@ import { tenantMatch } from "./rls.js";
  * rather than stored a second time. It's also the cost
  * StockLedgerService.recordMovementInTx values the resulting stock
  * increase at — rule 3/11: the real price paid, not the quoted one.
+ *
+ * P4-11: `batchId` is set only when the received item has `tracksExpiry`
+ * — the batch InventoryBatchesService.receiveBatchInTx created for this
+ * line's accepted quantity. Stored directly here rather than derived by
+ * joining `inventory_batches.goodsReceivedNoteId` back to this line's own
+ * itemId, since two lines on the same note could in principle share an
+ * itemId (different purchase order items, same ingredient) and a join
+ * alone couldn't tell them apart.
  */
 export const goodsReceivedNoteItems = pgTable(
   "goods_received_note_items",
@@ -46,6 +55,7 @@ export const goodsReceivedNoteItems = pgTable(
     rejectionReasonCode: text("rejection_reason_code"),
     invoicedUnitCostMinor: bigint("invoiced_unit_cost_minor", { mode: "bigint" }).notNull(),
     currency: text("currency").notNull(),
+    batchId: uuid("batch_id").references(() => inventoryBatches.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

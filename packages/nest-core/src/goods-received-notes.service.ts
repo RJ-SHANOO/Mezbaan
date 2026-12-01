@@ -1,8 +1,9 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { schema, withTenant, type Database } from "@mezbaan/db";
 import { AuditLogService } from "./audit-log.service.js";
 import { DATABASE } from "./db.module.js";
+import { InventoryBatchesService } from "./inventory-batches.service.js";
 import { convertItemQuantityToBaseUnit } from "./item-quantity-conversion.js";
 import { StockLedgerService } from "./stock-ledger.service.js";
 
@@ -29,6 +30,10 @@ export interface GoodsReceivedNoteItemInput {
   rejectedQuantity?: number;
   rejectionReasonCode?: string;
   invoicedUnitCostMinor: bigint;
+  /** P4-11: required by `record` whenever the received item has
+   * `tracksExpiry` set; ignored otherwise. */
+  batchNumber?: string;
+  expiryDate?: string;
 }
 
 export interface RecordGoodsReceivedNoteParams {
@@ -57,6 +62,8 @@ export interface GoodsReceivedNoteItemRecord {
    * charged exactly what was ordered. */
   priceDifferenceMinor: bigint;
   currency: string;
+  /** P4-11: set only when the received item tracks expiry. */
+  batchId: string | null;
   createdAt: Date;
 }
 
@@ -83,6 +90,7 @@ const DELIVERED_MUST_BE_POSITIVE = "deliveredQuantity must be greater than zero"
 const REJECTED_EXCEEDS_DELIVERED = "rejectedQuantity cannot exceed deliveredQuantity";
 const INVOICED_COST_NON_NEGATIVE = "invoicedUnitCostMinor must not be negative";
 const DUPLICATE_PO_ITEM = "each purchaseOrderItemId can only appear once per goods received note — combine quantities into a single line instead";
+const EXPIRY_DATE_REQUIRED = "expiryDate is required for an item that tracks expiry";
 
 /**
  * P3-22: the first real consumer of stock_ledger's "purchase" movement
@@ -123,6 +131,7 @@ export class GoodsReceivedNotesService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly auditLogService: AuditLogService,
     private readonly stockLedgerService: StockLedgerService,
+    private readonly inventoryBatchesService: InventoryBatchesService,
   ) {}
 
   async listReasonCodes(restaurantId: string): Promise<GoodsRejectionReasonCodeRecord[]> {
@@ -184,6 +193,20 @@ export class GoodsReceivedNotesService {
         if (item.rejectionReasonCode && !reasonCodes.has(item.rejectionReasonCode)) throw new BadRequestException(REASON_CODE_NOT_FOUND);
       }
 
+      // P4-11: fetched once for every distinct item on this note, not
+      // per-line — the same "validate at the boundary before any write"
+      // rule 17 convention this method already follows for reason codes.
+      const itemIds = [...new Set(poItemRows.map((row) => row.itemId))];
+      const tracksExpiryByItemId = new Map(
+        (await tx.select({ id: schema.inventoryItems.id, tracksExpiry: schema.inventoryItems.tracksExpiry }).from(schema.inventoryItems).where(inArray(schema.inventoryItems.id, itemIds))).map(
+          (row) => [row.id, row.tracksExpiry],
+        ),
+      );
+      for (const item of params.items) {
+        const poItem = poItemsById.get(item.purchaseOrderItemId)!;
+        if (tracksExpiryByItemId.get(poItem.itemId) && !item.expiryDate) throw new BadRequestException(EXPIRY_DATE_REQUIRED);
+      }
+
       const noteRows = await tx
         .insert(schema.goodsReceivedNotes)
         .values({
@@ -204,6 +227,44 @@ export class GoodsReceivedNotesService {
         const rejectedQuantity = input.rejectedQuantity ?? 0;
         const acceptedQuantity = input.deliveredQuantity - rejectedQuantity;
 
+        // Resolved before the line insert below, never after — this table's
+        // UPDATE is revoked at the DB level (rule 4's append-only
+        // convention), so batchId has to be known at insert time, not
+        // patched in afterward.
+        let batchId: string | null = null;
+        if (acceptedQuantity > 0) {
+          const acceptedInBaseUnit = await convertItemQuantityToBaseUnit(tx, poItem.itemId, acceptedQuantity, poItem.unitId);
+          if (tracksExpiryByItemId.get(poItem.itemId)) {
+            const { batch } = await this.inventoryBatchesService.receiveBatchInTx(tx, {
+              restaurantId: params.restaurantId,
+              actorUserId: params.actorUserId,
+              storageLocationId: params.storageLocationId,
+              itemId: poItem.itemId,
+              quantity: acceptedInBaseUnit,
+              batchNumber: input.batchNumber,
+              expiryDate: input.expiryDate,
+              unitCostMinor: input.invoicedUnitCostMinor,
+              currency: poItem.currency,
+              goodsReceivedNoteId: note.id,
+              movementType: "purchase",
+              note: `goods received note ${note.id}`,
+            });
+            batchId = batch.id;
+          } else {
+            await this.stockLedgerService.recordMovementInTx(tx, {
+              restaurantId: params.restaurantId,
+              actorUserId: params.actorUserId,
+              storageLocationId: params.storageLocationId,
+              itemId: poItem.itemId,
+              movementType: "purchase",
+              quantityDelta: acceptedInBaseUnit,
+              unitCostMinor: input.invoicedUnitCostMinor,
+              currency: poItem.currency,
+              note: `goods received note ${note.id}`,
+            });
+          }
+        }
+
         const lineRows = await tx
           .insert(schema.goodsReceivedNoteItems)
           .values({
@@ -216,6 +277,7 @@ export class GoodsReceivedNotesService {
             rejectionReasonCode: input.rejectionReasonCode ?? null,
             invoicedUnitCostMinor: input.invoicedUnitCostMinor,
             currency: poItem.currency,
+            batchId,
           })
           .returning();
         const line = lineRows[0]!;
@@ -224,21 +286,6 @@ export class GoodsReceivedNotesService {
           .update(schema.purchaseOrderItems)
           .set({ receivedQuantity: poItem.receivedQuantity + acceptedQuantity, updatedAt: new Date() })
           .where(eq(schema.purchaseOrderItems.id, poItem.id));
-
-        if (acceptedQuantity > 0) {
-          const acceptedInBaseUnit = await convertItemQuantityToBaseUnit(tx, poItem.itemId, acceptedQuantity, poItem.unitId);
-          await this.stockLedgerService.recordMovementInTx(tx, {
-            restaurantId: params.restaurantId,
-            actorUserId: params.actorUserId,
-            storageLocationId: params.storageLocationId,
-            itemId: poItem.itemId,
-            movementType: "purchase",
-            quantityDelta: acceptedInBaseUnit,
-            unitCostMinor: input.invoicedUnitCostMinor,
-            currency: poItem.currency,
-            note: `goods received note ${note.id}`,
-          });
-        }
 
         items.push({
           id: line.id,
@@ -249,6 +296,7 @@ export class GoodsReceivedNotesService {
           acceptedQuantity,
           rejectionReasonCode: line.rejectionReasonCode,
           invoicedUnitCostMinor: line.invoicedUnitCostMinor,
+          batchId: line.batchId,
           orderedUnitCostMinor: poItem.unitCostMinor,
           priceDifferenceMinor: line.invoicedUnitCostMinor - poItem.unitCostMinor,
           currency: line.currency,
@@ -315,6 +363,7 @@ export class GoodsReceivedNotesService {
         acceptedQuantity: line.deliveredQuantity - line.rejectedQuantity,
         rejectionReasonCode: line.rejectionReasonCode,
         invoicedUnitCostMinor: line.invoicedUnitCostMinor,
+        batchId: line.batchId,
         orderedUnitCostMinor: poItem?.unitCostMinor ?? 0n,
         priceDifferenceMinor: line.invoicedUnitCostMinor - (poItem?.unitCostMinor ?? 0n),
         currency: line.currency,

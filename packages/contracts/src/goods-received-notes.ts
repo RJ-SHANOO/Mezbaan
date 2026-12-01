@@ -27,6 +27,14 @@ export const GoodsReceivedNoteItemInputSchema = z
     rejectedQuantity: z.number().min(0).optional(),
     rejectionReasonCode: z.string().min(1).optional(),
     invoicedUnitCostMinor: MinorUnitsSchema,
+    // P4-11: required by the server (not here — the schema has no way to know
+    // a given line's item tracksExpiry) whenever the received item is one
+    // that tracks expiry; ignored otherwise.
+    batchNumber: z.string().min(1).optional(),
+    expiryDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "must be YYYY-MM-DD")
+      .optional(),
   })
   .refine((data) => (data.rejectedQuantity ?? 0) <= data.deliveredQuantity, {
     message: "rejectedQuantity cannot exceed deliveredQuantity",
@@ -58,6 +66,9 @@ export const GoodsReceivedNoteItemSchema = z.object({
   orderedUnitCostMinor: MinorUnitsSchema,
   priceDifferenceMinor: MinorUnitsSchema,
   currency: z.string(),
+  // P4-11: set only when the received item tracks expiry — the batch
+  // InventoryBatchesService.receiveBatch created for the accepted quantity.
+  batchId: z.string().uuid().nullable(),
   createdAt: z.string(),
 });
 export type GoodsReceivedNoteItem = z.infer<typeof GoodsReceivedNoteItemSchema>;

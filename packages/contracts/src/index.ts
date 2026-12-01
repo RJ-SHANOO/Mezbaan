@@ -782,6 +782,24 @@ export {
   type GetAuditTrailQuery,
 } from "./stock-ledger.js";
 export {
+  ReceiveBatchSchema,
+  type ReceiveBatch,
+  InventoryBatchSchema,
+  type InventoryBatch,
+  ListBatchesQuerySchema,
+  type ListBatchesQuery,
+  FefoSuggestionQuerySchema,
+  type FefoSuggestionQuery,
+  FefoAllocationSchema,
+  type FefoAllocation,
+  FefoSuggestionSchema,
+  type FefoSuggestion,
+  ExpiringBatchesQuerySchema,
+  type ExpiringBatchesQuery,
+  ExpiringBatchSchema,
+  type ExpiringBatch,
+} from "./inventory-batches.js";
+export {
   StockLevelSchema,
   type StockLevel,
   ListStockLevelsQuerySchema,

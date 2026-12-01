@@ -28,6 +28,10 @@ export const RecordStockMovementSchema = z
     quantityDelta: z.number().refine((n) => n !== 0, "quantityDelta must not be zero"),
     unitCostMinor: MinorUnitsSchema.optional(),
     currency: CurrencyCodeSchema.optional(),
+    // P4-11: a decrease against a specific tracked batch (typically chosen via
+    // GET /inventory-batches/fefo-suggestion) — only valid alongside a
+    // negative quantityDelta, enforced server-side.
+    batchId: z.string().uuid().optional(),
     note: z.string().min(1).optional(),
   })
   .refine((data) => (data.unitCostMinor !== undefined) === (data.currency !== undefined), {
@@ -55,6 +59,7 @@ export const StockMovementSchema = z.object({
   transferGroupId: z.string().uuid().nullable(),
   productionBatchId: z.string().uuid().nullable(),
   invoiceId: z.string().uuid().nullable(),
+  batchId: z.string().uuid().nullable(),
   unitCostMinor: MinorUnitsSchema.nullable(),
   currency: z.string().nullable(),
   note: z.string().nullable(),

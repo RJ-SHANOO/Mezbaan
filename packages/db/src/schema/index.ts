@@ -109,3 +109,4 @@ export { scheduledReportExports } from "./scheduled-report-exports.js";
 export { reportExportRuns } from "./report-export-runs.js";
 export { taxAuthorityRegistrations } from "./tax-authority-registrations.js";
 export { taxAuthorityInvoiceSubmissions } from "./tax-authority-invoice-submissions.js";
+export { inventoryBatches } from "./inventory-batches.js";

@@ -20,6 +20,7 @@ export interface StockMovementRecord {
   transferGroupId: string | null;
   productionBatchId: string | null;
   invoiceId: string | null;
+  batchId: string | null;
   unitCostMinor: bigint | null;
   currency: string | null;
   note: string | null;
@@ -48,6 +49,12 @@ export interface RecordMovementParams {
    * sale deduction produces (one per distinct ingredient) — see
    * stock-ledger.ts's own docs. Null for every other caller. */
   invoiceId?: string;
+  /** P4-11: for an increase, the batch InventoryBatchesService.receiveBatch
+   * just created (stamped onto the row, no further mutation — the fresh
+   * batch's own remainingQuantity is already correct); for a decrease, an
+   * existing batch to consume from, whose remainingQuantity this call
+   * decrements by the same magnitude. See stock-ledger.ts's own docs. */
+  batchId?: string;
   note?: string;
 }
 
@@ -100,6 +107,7 @@ export interface AuditTrailEntryRecord extends StockMovementRecord {
 const DEFAULT_LIST_LIMIT = 20;
 const ITEM_NOT_FOUND = "Inventory item not found";
 const LOCATION_NOT_FOUND = "Storage location not found";
+const BATCH_NOT_FOUND = "Inventory batch not found";
 const QUANTITY_ZERO = "quantityDelta must not be zero";
 const SAME_LOCATION_TRANSFER = "fromStorageLocationId and toStorageLocationId must be different";
 const CROSS_BRANCH_TRANSFER = "a transfer between different branches isn't supported yet — that's a planned, separate branch-transfer workflow (request/dispatch/receive), not a same-branch location move";
@@ -153,6 +161,7 @@ export class StockLedgerService {
 
     await this.requireItem(tx, params.itemId);
     const location = await this.requireLocation(tx, params.storageLocationId);
+    if (params.batchId !== undefined) await this.requireBatch(tx, params.batchId);
 
     const snapshot = await this.stockLevelsService.applyDelta(tx, {
       restaurantId: params.restaurantId,
@@ -175,6 +184,7 @@ export class StockLedgerService {
         quantityDelta: params.quantityDelta,
         productionBatchId: params.productionBatchId ?? null,
         invoiceId: params.invoiceId ?? null,
+        batchId: params.batchId ?? null,
         unitCostMinor: snapshot.unitCostMinor,
         currency: snapshot.currency,
         note: params.note ?? null,
@@ -183,6 +193,18 @@ export class StockLedgerService {
       .returning();
     const movement = rows[0];
     if (!movement) throw new Error("recordMovement: insert returned no row");
+
+    // P4-11: a decrease against a specific tracked batch — decrement its
+    // remainingQuantity by the same magnitude. An increase needs no
+    // mutation here: the batch InventoryBatchesService.receiveBatch just
+    // created already carries the right remainingQuantity from its own
+    // insert, this call only stamps the FK onto the ledger row above.
+    if (params.batchId !== undefined && params.quantityDelta < 0) {
+      await tx
+        .update(schema.inventoryBatches)
+        .set({ remainingQuantity: sql`${schema.inventoryBatches.remainingQuantity} + ${params.quantityDelta}`, updatedAt: new Date() })
+        .where(eq(schema.inventoryBatches.id, params.batchId));
+    }
 
     await this.auditLogService.record(
       {
@@ -477,5 +499,10 @@ export class StockLedgerService {
     const location = rows[0];
     if (!location) throw new NotFoundException(LOCATION_NOT_FOUND);
     return location;
+  }
+
+  private async requireBatch(tx: Database, batchId: string): Promise<void> {
+    const rows = await tx.select({ id: schema.inventoryBatches.id }).from(schema.inventoryBatches).where(eq(schema.inventoryBatches.id, batchId));
+    if (rows.length === 0) throw new NotFoundException(BATCH_NOT_FOUND);
   }
 }

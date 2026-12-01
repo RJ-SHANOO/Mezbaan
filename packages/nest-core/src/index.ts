@@ -761,6 +761,19 @@ export {
 } from "./stock-ledger.service.js";
 export { StockLedgerController } from "./stock-ledger.controller.js";
 export {
+  InventoryBatchesService,
+  type InventoryBatchRecord,
+  type ReceiveBatchParams as ReceiveInventoryBatchParams,
+  type ListBatchesParams,
+  type SuggestFefoConsumptionParams,
+  type FefoAllocationRecord,
+  type FefoSuggestionRecord,
+  type GetExpiringBatchesParams,
+  type ExpiringBatchRecord,
+} from "./inventory-batches.service.js";
+export { InventoryBatchesController, ExpiringBatchesController } from "./inventory-batches.controller.js";
+export { InventoryBatchesModule } from "./inventory-batches.module.js";
+export {
   StockLevelsService,
   type StockLevelRecord,
   type ApplyDeltaParams,

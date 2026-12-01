@@ -42,6 +42,7 @@ function toNoteResponse(note: GoodsReceivedNoteRecord): GoodsReceivedNote {
       acceptedQuantity: item.acceptedQuantity,
       rejectionReasonCode: item.rejectionReasonCode,
       invoicedUnitCostMinor: item.invoicedUnitCostMinor.toString(),
+      batchId: item.batchId,
       orderedUnitCostMinor: item.orderedUnitCostMinor.toString(),
       priceDifferenceMinor: item.priceDifferenceMinor.toString(),
       currency: item.currency,
