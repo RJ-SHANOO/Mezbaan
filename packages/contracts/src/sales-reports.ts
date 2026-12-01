@@ -94,3 +94,112 @@ export const RefundReportSchema = z.object({
   countByReasonCode: z.record(z.string(), z.number().int()),
 });
 export type RefundReport = z.infer<typeof RefundReportSchema>;
+
+/** P4-07: every per-branch breakdown report below reuses inventory-reports.ts's own BranchDateRangeQuerySchema (branchId + a `[from, to]` business-date range) — identical shape, no need for a second definition. */
+
+/** P4-07: getSalesByBranch alone — restaurant-wide, no branchId (see SalesReportsService's own docs for why). */
+export const RestaurantDateRangeQuerySchema = z.object({
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+});
+export type RestaurantDateRangeQuery = z.infer<typeof RestaurantDateRangeQuerySchema>;
+
+export const HourlySalesBucketSchema = z.object({
+  hour: z.number().int().min(0).max(23),
+  orderCount: z.number().int(),
+  grossSalesMinor: MinorUnitsSchema,
+});
+export type HourlySalesBucket = z.infer<typeof HourlySalesBucketSchema>;
+
+export const HourlySalesReportSchema = z.object({
+  branchId: z.string().uuid(),
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  currency: z.string(),
+  buckets: z.array(HourlySalesBucketSchema),
+});
+export type HourlySalesReport = z.infer<typeof HourlySalesReportSchema>;
+
+export const ProductSalesEntrySchema = z.object({
+  productId: z.string().uuid().nullable(),
+  variantId: z.string().uuid().nullable(),
+  quantitySold: z.number().int(),
+  netSalesMinor: MinorUnitsSchema,
+});
+export type ProductSalesEntry = z.infer<typeof ProductSalesEntrySchema>;
+
+export const ProductSalesReportSchema = z.object({
+  branchId: z.string().uuid(),
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  currency: z.string(),
+  entries: z.array(ProductSalesEntrySchema),
+});
+export type ProductSalesReport = z.infer<typeof ProductSalesReportSchema>;
+
+export const CategorySalesEntrySchema = z.object({
+  categoryId: z.string().uuid().nullable(),
+  quantitySold: z.number().int(),
+  netSalesMinor: MinorUnitsSchema,
+});
+export type CategorySalesEntry = z.infer<typeof CategorySalesEntrySchema>;
+
+export const CategorySalesReportSchema = z.object({
+  branchId: z.string().uuid(),
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  currency: z.string(),
+  entries: z.array(CategorySalesEntrySchema),
+});
+export type CategorySalesReport = z.infer<typeof CategorySalesReportSchema>;
+
+export const StaffSalesEntrySchema = z.object({
+  userId: z.string().uuid(),
+  orderCount: z.number().int(),
+  grossSalesMinor: MinorUnitsSchema,
+});
+export type StaffSalesEntry = z.infer<typeof StaffSalesEntrySchema>;
+
+export const StaffSalesReportSchema = z.object({
+  branchId: z.string().uuid(),
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  currency: z.string(),
+  entries: z.array(StaffSalesEntrySchema),
+});
+export type StaffSalesReport = z.infer<typeof StaffSalesReportSchema>;
+
+export const OrderTypeValueSchema = z.enum(["dine_in", "takeaway", "delivery"]);
+export type OrderTypeValue = z.infer<typeof OrderTypeValueSchema>;
+
+export const OrderTypeSalesEntrySchema = z.object({
+  orderType: OrderTypeValueSchema,
+  orderCount: z.number().int(),
+  grossSalesMinor: MinorUnitsSchema,
+});
+export type OrderTypeSalesEntry = z.infer<typeof OrderTypeSalesEntrySchema>;
+
+export const OrderTypeSalesReportSchema = z.object({
+  branchId: z.string().uuid(),
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  currency: z.string(),
+  entries: z.array(OrderTypeSalesEntrySchema),
+});
+export type OrderTypeSalesReport = z.infer<typeof OrderTypeSalesReportSchema>;
+
+export const BranchSalesEntrySchema = z.object({
+  branchId: z.string().uuid(),
+  branchName: z.string(),
+  currency: z.string(),
+  orderCount: z.number().int(),
+  grossSalesMinor: MinorUnitsSchema,
+});
+export type BranchSalesEntry = z.infer<typeof BranchSalesEntrySchema>;
+
+export const BranchSalesReportSchema = z.object({
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  entries: z.array(BranchSalesEntrySchema),
+});
+export type BranchSalesReport = z.infer<typeof BranchSalesReportSchema>;

@@ -1,12 +1,18 @@
 import { Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import type {
+  BranchSalesReport,
+  CategorySalesReport,
   DailySalesSummary,
   DiscountReport,
   FoodCostVarianceReport,
+  HourlySalesReport,
+  OrderTypeSalesReport,
   PaymentBreakdown,
   PrepTimeReport,
+  ProductSalesReport,
   PurchaseReport,
   RefundReport,
+  StaffSalesReport,
   StockMovementReport,
   StockOnHandReport,
   StockValuationReport,
@@ -86,6 +92,36 @@ export class ReportJobHandlersProvider implements OnModuleInit {
         totalRefundedMinor: report.totalRefundedMinor.toString(),
         entries: report.entries.map((entry) => ({ ...entry, amountMinor: entry.amountMinor.toString(), createdAt: entry.createdAt.toISOString() })),
       };
+    });
+
+    this.reportsQueueService.registerHandler(ReportJobName.SalesByHour, async (params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<HourlySalesReport> => {
+      const report = await this.salesReportsService.getSalesByHour(params);
+      return { ...report, buckets: report.buckets.map((bucket) => ({ ...bucket, grossSalesMinor: bucket.grossSalesMinor.toString() })) };
+    });
+
+    this.reportsQueueService.registerHandler(ReportJobName.SalesByProduct, async (params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<ProductSalesReport> => {
+      const report = await this.salesReportsService.getSalesByProduct(params);
+      return { ...report, entries: report.entries.map((entry) => ({ ...entry, netSalesMinor: entry.netSalesMinor.toString() })) };
+    });
+
+    this.reportsQueueService.registerHandler(ReportJobName.SalesByCategory, async (params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<CategorySalesReport> => {
+      const report = await this.salesReportsService.getSalesByCategory(params);
+      return { ...report, entries: report.entries.map((entry) => ({ ...entry, netSalesMinor: entry.netSalesMinor.toString() })) };
+    });
+
+    this.reportsQueueService.registerHandler(ReportJobName.SalesByStaff, async (params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<StaffSalesReport> => {
+      const report = await this.salesReportsService.getSalesByStaff(params);
+      return { ...report, entries: report.entries.map((entry) => ({ ...entry, grossSalesMinor: entry.grossSalesMinor.toString() })) };
+    });
+
+    this.reportsQueueService.registerHandler(ReportJobName.SalesByOrderType, async (params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<OrderTypeSalesReport> => {
+      const report = await this.salesReportsService.getSalesByOrderType(params);
+      return { ...report, entries: report.entries.map((entry) => ({ ...entry, grossSalesMinor: entry.grossSalesMinor.toString() })) };
+    });
+
+    this.reportsQueueService.registerHandler(ReportJobName.SalesByBranch, async (params: { restaurantId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<BranchSalesReport> => {
+      const report = await this.salesReportsService.getSalesByBranch(params);
+      return { ...report, entries: report.entries.map((entry) => ({ ...entry, grossSalesMinor: entry.grossSalesMinor.toString() })) };
     });
 
     this.reportsQueueService.registerHandler(ReportJobName.KitchenPrepTime, async (params: { restaurantId: string; branchId: string; businessDate: string }): Promise<PrepTimeReport> => {

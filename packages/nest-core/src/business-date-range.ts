@@ -40,3 +40,9 @@ export function businessDateRangeToUtc(fromBusinessDate: string, toBusinessDate:
   const end = zonedMidnightToUtc(nextDateString, timeZone);
   return { start, end };
 }
+
+/** P4-07: the hour (0-23) a UTC instant falls on in `timeZone`'s own local clock — SalesReportsService.getSalesByHour's own bucketing key, same "a human reads their own local time, not server UTC" reasoning the rest of this file is built on. */
+export function localHourOf(instant: Date, timeZone: string): number {
+  const hourString = new Intl.DateTimeFormat("en-US", { timeZone, hour12: false, hour: "2-digit" }).format(instant);
+  return Number(hourString) % 24;
+}

@@ -520,10 +520,23 @@ export {
   type DiscountReport as DiscountReportRecord,
   type RefundReportEntry as RefundReportEntryRecord,
   type RefundReport as RefundReportRecord,
+  type HourlySalesBucket,
+  type HourlySalesReport as HourlySalesReportRecord,
+  type ProductSalesEntry as ProductSalesEntryRecord,
+  type ProductSalesReport as ProductSalesReportRecord,
+  type CategorySalesEntry as CategorySalesEntryRecord,
+  type CategorySalesReport as CategorySalesReportRecord,
+  type StaffSalesEntry as StaffSalesEntryRecord,
+  type StaffSalesReport as StaffSalesReportRecord,
+  type OrderTypeValue,
+  type OrderTypeSalesEntry as OrderTypeSalesEntryRecord,
+  type OrderTypeSalesReport as OrderTypeSalesReportRecord,
+  type BranchSalesEntry as BranchSalesEntryRecord,
+  type BranchSalesReport as BranchSalesReportRecord,
 } from "./sales-reports.service.js";
 export { SalesReportsController } from "./sales-reports.controller.js";
 export { KitchenPrepTimeReportsService, type PrepTimeReportEntry, type PrepTimeReport, type PrepTimeReportParams } from "./kitchen-prep-time-reports.service.js";
-export { zonedMidnightToUtc, businessDateRangeToUtc } from "./business-date-range.js";
+export { zonedMidnightToUtc, businessDateRangeToUtc, localHourOf } from "./business-date-range.js";
 export {
   InventoryReportsService,
   type StockOnHandEntry as StockOnHandEntryRecord,

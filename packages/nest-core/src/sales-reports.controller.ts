@@ -1,5 +1,20 @@
 import { Controller, Get, Query, UnauthorizedException } from "@nestjs/common";
-import { DailyReportQuerySchema, type DailySalesSummary, type DiscountReport, type PaymentBreakdown, type RefundReport, type VoidReport } from "@mezbaan/contracts";
+import {
+  BranchDateRangeQuerySchema,
+  DailyReportQuerySchema,
+  RestaurantDateRangeQuerySchema,
+  type BranchSalesReport,
+  type CategorySalesReport,
+  type DailySalesSummary,
+  type DiscountReport,
+  type HourlySalesReport,
+  type OrderTypeSalesReport,
+  type PaymentBreakdown,
+  type ProductSalesReport,
+  type RefundReport,
+  type StaffSalesReport,
+  type VoidReport,
+} from "@mezbaan/contracts";
 import { ReportJobName } from "./report-job-names.js";
 import { getTenantContext } from "./tenant-context.js";
 import { RequirePermission } from "./permission.decorator.js";
@@ -63,6 +78,55 @@ export class SalesReportsController {
     const tenant = requireTenant();
     const { branchId, businessDate } = parseOrBadRequest(DailyReportQuerySchema, query);
     return this.reportsQueueService.run(ReportJobName.SalesRefundReport, { restaurantId: tenant.restaurantId, branchId, businessDate });
+  }
+
+  /** P4-07: the six breakdowns below — by hour/product/category/staff/order-type (per branch) and by branch (restaurant-wide). */
+  @Get("by-hour")
+  @RequirePermission("reports.view")
+  async getSalesByHour(@Query() query: unknown): Promise<HourlySalesReport> {
+    const tenant = requireTenant();
+    const { branchId, fromBusinessDate, toBusinessDate } = parseOrBadRequest(BranchDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesByHour, { restaurantId: tenant.restaurantId, branchId, fromBusinessDate, toBusinessDate });
+  }
+
+  @Get("by-product")
+  @RequirePermission("reports.view")
+  async getSalesByProduct(@Query() query: unknown): Promise<ProductSalesReport> {
+    const tenant = requireTenant();
+    const { branchId, fromBusinessDate, toBusinessDate } = parseOrBadRequest(BranchDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesByProduct, { restaurantId: tenant.restaurantId, branchId, fromBusinessDate, toBusinessDate });
+  }
+
+  @Get("by-category")
+  @RequirePermission("reports.view")
+  async getSalesByCategory(@Query() query: unknown): Promise<CategorySalesReport> {
+    const tenant = requireTenant();
+    const { branchId, fromBusinessDate, toBusinessDate } = parseOrBadRequest(BranchDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesByCategory, { restaurantId: tenant.restaurantId, branchId, fromBusinessDate, toBusinessDate });
+  }
+
+  @Get("by-staff")
+  @RequirePermission("reports.view")
+  async getSalesByStaff(@Query() query: unknown): Promise<StaffSalesReport> {
+    const tenant = requireTenant();
+    const { branchId, fromBusinessDate, toBusinessDate } = parseOrBadRequest(BranchDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesByStaff, { restaurantId: tenant.restaurantId, branchId, fromBusinessDate, toBusinessDate });
+  }
+
+  @Get("by-order-type")
+  @RequirePermission("reports.view")
+  async getSalesByOrderType(@Query() query: unknown): Promise<OrderTypeSalesReport> {
+    const tenant = requireTenant();
+    const { branchId, fromBusinessDate, toBusinessDate } = parseOrBadRequest(BranchDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesByOrderType, { restaurantId: tenant.restaurantId, branchId, fromBusinessDate, toBusinessDate });
+  }
+
+  @Get("by-branch")
+  @RequirePermission("reports.view")
+  async getSalesByBranch(@Query() query: unknown): Promise<BranchSalesReport> {
+    const tenant = requireTenant();
+    const { fromBusinessDate, toBusinessDate } = parseOrBadRequest(RestaurantDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesByBranch, { restaurantId: tenant.restaurantId, fromBusinessDate, toBusinessDate });
   }
 }
 
