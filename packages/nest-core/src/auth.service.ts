@@ -24,6 +24,10 @@ export interface LoginResult {
 const INVALID_CREDENTIALS = "Invalid email or password";
 const INVALID_REFRESH_TOKEN = "Invalid or expired refresh token";
 const INVALID_RESET_TOKEN = "Invalid or expired reset token";
+const INVALID_PIN = "Invalid PIN";
+const PIN_LOCKED = "This PIN is temporarily locked after too many failed attempts";
+const PIN_MAX_FAILED_ATTEMPTS = 5;
+const PIN_LOCKOUT_MINUTES = 15;
 
 @Injectable()
 export class AuthService {
@@ -87,6 +91,72 @@ export class AuthService {
         roleKey: user.roleKey,
         branchId: user.branchId,
       });
+    });
+  }
+
+  /**
+   * P4-02: the desktop till's own staff login — a cashier picks their own
+   * name (already synced to the terminal, P1-27) and enters their PIN,
+   * rather than typing an email and password on a touchscreen. The device
+   * itself is already authenticated (DeviceAuthGuard, via the caller's own
+   * device token) — this only has to confirm which staff member is
+   * actually standing at it right now, then issue the same kind of session
+   * `login` does, so a logged-in till can call any JWT-gated endpoint.
+   *
+   * Reuses `manager_pins` (same table ManagerPinService.approve reads) —
+   * every staff member who's set a PIN has one row there regardless of
+   * role, "manager" in the name notwithstanding. A separate hash-check +
+   * lockout here, rather than calling into ManagerPinService, since that
+   * service's one method is shaped around *approving someone else's*
+   * pending action (and the specific permission that requires); logging
+   * into your own session needs neither.
+   */
+  async pinLogin(params: { restaurantId: string; branchId: string | null; userId: string; pin: string }): Promise<LoginResult> {
+    return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
+      const rows = await tx
+        .select({
+          roleKey: schema.roles.key,
+          userStatus: schema.users.status,
+          userBranchId: schema.users.branchId,
+          pinId: schema.managerPins.id,
+          pinHash: schema.managerPins.pinHash,
+          failedAttempts: schema.managerPins.failedAttempts,
+          lockedUntil: schema.managerPins.lockedUntil,
+        })
+        .from(schema.users)
+        .innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
+        .leftJoin(schema.managerPins, eq(schema.managerPins.userId, schema.users.id))
+        .where(and(eq(schema.users.id, params.userId), eq(schema.users.restaurantId, params.restaurantId)));
+
+      const row = rows[0];
+      if (!row || row.userStatus !== "active" || !row.pinId || !row.pinHash) {
+        throw new UnauthorizedException(INVALID_PIN);
+      }
+      if (row.lockedUntil && row.lockedUntil.getTime() > Date.now()) {
+        throw new UnauthorizedException(PIN_LOCKED);
+      }
+
+      if (!(await verifyPassword(params.pin, row.pinHash))) {
+        const failedAttempts = (row.failedAttempts ?? 0) + 1;
+        const locked = failedAttempts >= PIN_MAX_FAILED_ATTEMPTS;
+        await tx
+          .update(schema.managerPins)
+          .set({ failedAttempts: locked ? 0 : failedAttempts, lockedUntil: locked ? new Date(Date.now() + PIN_LOCKOUT_MINUTES * 60 * 1000) : null, updatedAt: new Date() })
+          .where(eq(schema.managerPins.id, row.pinId));
+        await this.auditLogService.record(
+          { restaurantId: params.restaurantId, branchId: params.branchId, actorUserId: params.userId, action: locked ? "auth.pin_login_locked" : "auth.pin_login_denied", targetType: "user", targetId: params.userId },
+          tx,
+        );
+        throw new UnauthorizedException(locked ? PIN_LOCKED : INVALID_PIN);
+      }
+
+      await tx.update(schema.managerPins).set({ failedAttempts: 0, lockedUntil: null, updatedAt: new Date() }).where(eq(schema.managerPins.id, row.pinId));
+      await this.auditLogService.record(
+        { restaurantId: params.restaurantId, branchId: params.branchId, actorUserId: params.userId, action: "auth.pin_login_succeeded", targetType: "user", targetId: params.userId },
+        tx,
+      );
+
+      return this.issueSession(tx, { restaurantId: params.restaurantId, userId: params.userId, roleKey: row.roleKey, branchId: row.userBranchId });
     });
   }
 

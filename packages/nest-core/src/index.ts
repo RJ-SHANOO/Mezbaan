@@ -102,6 +102,7 @@ export { DeviceAuthGuard, CurrentDevice, DEVICE_TOKEN_HEADER } from "./device-au
 export { DevicesAdminController } from "./devices-admin.controller.js";
 export { DevicesAdminModule } from "./devices-admin.module.js";
 export { DevicesTerminalController } from "./devices-terminal.controller.js";
+export { PinLoginController } from "./pin-login.controller.js";
 export { DevicesTerminalModule } from "./devices-terminal.module.js";
 export { ReleasesService, type CheckForUpdateParams } from "./releases.service.js";
 export { ReleasesController } from "./releases.controller.js";

@@ -7,7 +7,7 @@
 //! online, and vice versa isn't assumed either way — this tracks its own counter
 //! because there's nothing to ask the server while offline.
 use rusqlite::{Connection, OptionalExtension};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 const MAX_FAILED_ATTEMPTS: i64 = 5;
@@ -36,7 +36,8 @@ impl From<rusqlite::Error> for OfflinePinError {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum PinVerifyOutcome {
     Approved,
     /// No such user, inactive, no PIN set, or wrong PIN (not yet locked) — same as
@@ -128,6 +129,33 @@ pub fn verify_pin(conn: &Connection, user_id: &str, pin: &str) -> Result<PinVeri
     } else {
         Ok(PinVerifyOutcome::Denied)
     }
+}
+
+/// P4-02 (desktop till login): the staff picker's own data — the same
+/// `offline_staff` rows `verify_pin` reads, just without the hash. Not
+/// filtered to this terminal's own branch: `DeviceIdentity` only persists
+/// `branch_number` (the human-readable "B1" half of a document number, see
+/// its own docs), never the branch's real UUID `offline_staff.branch_id`
+/// would need to filter by — a documented gap, not a security one, since
+/// the actual login still only succeeds against the one user_id's own PIN.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffMember {
+    pub user_id: String,
+    pub display_name: String,
+    pub role_key: String,
+}
+
+pub fn list_staff(conn: &Connection) -> Result<Vec<StaffMember>, OfflinePinError> {
+    let mut stmt = conn.prepare("SELECT user_id, display_name, role_key FROM offline_staff WHERE status = 'active' ORDER BY display_name")?;
+    let rows = stmt.query_map([], |row| {
+        Ok(StaffMember {
+            user_id: row.get(0)?,
+            display_name: row.get(1)?,
+            role_key: row.get(2)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(OfflinePinError::from)
 }
 
 fn clear_lockout(conn: &Connection, user_id: &str) -> Result<(), OfflinePinError> {

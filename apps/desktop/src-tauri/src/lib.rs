@@ -13,6 +13,7 @@ mod hub_server;
 mod hub_state;
 mod kitchen_ticket_commands;
 mod kitchen_ticket_template;
+mod manager_pin_commands;
 mod manager_pin_offline;
 mod menu_cache;
 mod menu_commands;
@@ -90,6 +91,8 @@ pub fn run() {
             printer_settings_commands::clear_printer_config,
             receipt_commands::render_receipt,
             kitchen_ticket_commands::render_kitchen_ticket,
+            manager_pin_commands::list_offline_staff,
+            manager_pin_commands::verify_offline_pin,
             hub_commands::start_hub,
             hub_commands::stop_hub,
             hub_commands::get_hub_status,

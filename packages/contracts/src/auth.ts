@@ -13,6 +13,12 @@ export const LoginResponseSchema = z.object({
 });
 export type LoginResponse = z.infer<typeof LoginResponseSchema>;
 
+export const PinLoginRequestSchema = z.object({
+  userId: z.string().uuid(),
+  pin: z.string().min(1),
+});
+export type PinLoginRequest = z.infer<typeof PinLoginRequestSchema>;
+
 export const RefreshRequestSchema = z.object({
   refreshToken: z.string().min(1),
 });

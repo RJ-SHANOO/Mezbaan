@@ -8,6 +8,8 @@ export {
   type LoginRequest,
   LoginResponseSchema,
   type LoginResponse,
+  PinLoginRequestSchema,
+  type PinLoginRequest,
   RefreshRequestSchema,
   type RefreshRequest,
   LogoutRequestSchema,

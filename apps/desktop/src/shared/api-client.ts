@@ -15,6 +15,12 @@ interface ApiRequestOptions {
   /** The device's own token (X-Device-Token, not Authorization — see
    * DeviceAuthGuard's doc comment in packages/nest-core for why). */
   deviceToken?: string | null;
+  /** P4-02: the logged-in staff member's own JWT (Authorization: Bearer),
+   * for the handful of endpoints gated by a real permission rather than
+   * just "this device is paired" — e.g. the QR-order review queue. Can be
+   * combined with deviceToken on the same request; the two guards read
+   * different headers and don't conflict. */
+  accessToken?: string | null;
 }
 
 /** Same reference pattern as apps/web's api-client.ts, pointed at api-pos instead
@@ -27,6 +33,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       headers: {
         "Content-Type": "application/json",
         ...(options.deviceToken ? { "X-Device-Token": options.deviceToken } : {}),
+        ...(options.accessToken ? { Authorization: `Bearer ${options.accessToken}` } : {}),
       },
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
