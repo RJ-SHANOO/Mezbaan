@@ -183,6 +183,31 @@ services:
       timeout: 5s
       retries: 20
 
+  # P4-18: single-node ClickHouse (section 3 — "Analytics (Phase 4):
+  # ClickHouse"), the read side of the CQRS split this task builds: heavy
+  # reports read from here, PostgreSQL stays the only financial record
+  # (rule 4 — nothing here is ever the source of truth, it's rebuilt from
+  # Kafka/outbox if it's ever wrong). HTTP port 8123 is what
+  # `@clickhouse/client` actually speaks; the native port is remapped off
+  # 9000 since Garage's own S3 port already claims that host port above.
+  clickhouse:
+    image: clickhouse/clickhouse-server:24-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-mezbaan}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-mezbaan}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-mezbaan_dev_password}
+    ports:
+      - "${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+      - "${CLICKHOUSE_NATIVE_PORT:-9100}:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 volumes:
   postgres_data:
   valkey_data:
@@ -191,3 +216,4 @@ volumes:
   prometheus_data:
   grafana_data:
   redpanda_data:
+  clickhouse_data:

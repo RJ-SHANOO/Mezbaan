@@ -234,6 +234,8 @@ export { KafkaConsumerModule } from "./kafka-consumer.module.js";
 export { KafkaLagMonitorService, KAFKA_LAG_MONITOR_OPTIONS, kafkaConsumerLag, type KafkaLagMonitorOptions } from "./kafka-lag-monitor.service.js";
 export { KafkaLagMonitorModule } from "./kafka-lag-monitor.module.js";
 export { KafkaIngestService } from "./kafka-ingest.service.js";
+export { ClickHouseModule, CLICKHOUSE_CLIENT, type ClickHouseModuleOptions, type ClickHouseClient } from "./clickhouse.module.js";
+export { SalesFactsService, type IngestInvoiceParams } from "./sales-facts.service.js";
 export { CategoriesService, type CategoryRecord, type CreateCategoryParams, type UpdateCategoryParams } from "./categories.service.js";
 export { CategoriesController } from "./categories.controller.js";
 export {
@@ -626,7 +628,7 @@ export {
 } from "./sales-reports.service.js";
 export { SalesReportsController } from "./sales-reports.controller.js";
 export { KitchenPrepTimeReportsService, type PrepTimeReportEntry, type PrepTimeReport, type PrepTimeReportParams } from "./kitchen-prep-time-reports.service.js";
-export { zonedMidnightToUtc, businessDateRangeToUtc, localHourOf } from "./business-date-range.js";
+export { zonedMidnightToUtc, businessDateRangeToUtc, localHourOf, localBusinessDateOf } from "./business-date-range.js";
 export {
   InventoryReportsService,
   type StockOnHandEntry as StockOnHandEntryRecord,

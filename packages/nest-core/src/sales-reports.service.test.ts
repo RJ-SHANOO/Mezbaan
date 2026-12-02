@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, createPool, schema, withTenant, type Database } from "@mezbaan/db";
 import type { Pool } from "pg";
+import type { ClickHouseClient } from "@clickhouse/client";
+import { SalesFactsService } from "./sales-facts.service.js";
 import { SalesReportsService } from "./sales-reports.service.js";
 
 const APP_DATABASE_URL =
@@ -14,7 +16,11 @@ let service: SalesReportsService;
 beforeAll(() => {
   pool = createPool(APP_DATABASE_URL);
   db = createDb(pool);
-  service = new SalesReportsService(db);
+  // P4-18: this suite never exercises getSalesByProduct/getSalesByCategory
+  // (those moved to ClickHouse -- no test coverage existed for them even
+  // before the move, see this file's own history), so SalesFactsService's
+  // ClickHouse client is never actually called here.
+  service = new SalesReportsService(db, new SalesFactsService(db, {} as ClickHouseClient));
 });
 
 afterAll(async () => {

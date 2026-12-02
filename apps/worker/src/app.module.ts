@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import {
   AuditLogService,
+  ClickHouseModule,
   CommissionRunModule,
   CommissionService,
   DbModule,
@@ -19,6 +20,7 @@ import {
   ReconciliationService,
   RecipesService,
   ReportExportRunnerService,
+  SalesFactsService,
   SalesReportsService,
   SalesStockDeductionService,
   ScheduledReportExportQueueModule,
@@ -50,6 +52,11 @@ const DEFAULT_KAFKA_BROKERS = "localhost:19092";
 // consumer picks up whatever already landed on the topics beforehand (P4-16's own
 // backlog is exactly this situation), not on every subsequent restart.
 const KAFKA_INGEST_GROUP_ID = "mezbaan-ingest";
+// ClickHouse's own container defaults (infra/docker-compose.yml).
+const DEFAULT_CLICKHOUSE_URL = "http://localhost:8123";
+const DEFAULT_CLICKHOUSE_USER = "mezbaan";
+const DEFAULT_CLICKHOUSE_PASSWORD = "mezbaan_dev_password";
+const DEFAULT_CLICKHOUSE_DATABASE = "mezbaan";
 // Garage's local defaults — same as every other StorageModule.forRoot wiring in this codebase.
 const DEFAULT_S3_ENDPOINT = "http://localhost:9000";
 const DEFAULT_S3_REGION = "garage";
@@ -96,6 +103,12 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
 // KafkaLagMonitorModule is a separate periodic job exposing this group's
 // per-topic consumer lag on /metrics, the same Prometheus registry every
 // other metric in this process already uses.
+//
+// P4-18's ClickHouseModule/SalesFactsService: KafkaIngestHandlerProvider's
+// own handler ingests every "invoice.generated" event into ClickHouse's
+// fact table on the same delivery that already writes
+// kafka_consumed_events — this is the only process that writes to
+// ClickHouse; api-reports (read side) only queries it.
 @Module({
   imports: [
     DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL }),
@@ -108,6 +121,12 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
     OutboxRelayModule.forRoot({ autoStart: true }),
     KafkaConsumerModule.forRoot({ groupId: KAFKA_INGEST_GROUP_ID, topics: OUTBOX_RELAY_TOPICS, fromBeginning: true }),
     KafkaLagMonitorModule.forRoot({ groupId: KAFKA_INGEST_GROUP_ID, topics: OUTBOX_RELAY_TOPICS, autoStart: true }),
+    ClickHouseModule.forRoot({
+      url: process.env.CLICKHOUSE_URL ?? DEFAULT_CLICKHOUSE_URL,
+      username: process.env.CLICKHOUSE_USER ?? DEFAULT_CLICKHOUSE_USER,
+      password: process.env.CLICKHOUSE_PASSWORD ?? DEFAULT_CLICKHOUSE_PASSWORD,
+      database: process.env.CLICKHOUSE_DATABASE ?? DEFAULT_CLICKHOUSE_DATABASE,
+    }),
     CommissionRunModule.forRoot({ autoStart: true }),
     // P4-09: the third recurring job this process runs, same autoStart-only-here split as the two above.
     ScheduledReportExportQueueModule.forRoot({ redisUrl: process.env.REDIS_URL ?? DEFAULT_REDIS_URL, autoStart: true }),
@@ -150,6 +169,7 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
     TaxAuthoritySubmissionService,
     TaxAuthoritySubmissionHandlerProvider,
     KafkaIngestService,
+    SalesFactsService,
     KafkaIngestHandlerProvider,
   ],
 })

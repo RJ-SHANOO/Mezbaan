@@ -46,3 +46,14 @@ export function localHourOf(instant: Date, timeZone: string): number {
   const hourString = new Intl.DateTimeFormat("en-US", { timeZone, hour12: false, hour: "2-digit" }).format(instant);
   return Number(hourString) % 24;
 }
+
+/** P4-18: the reverse of `zonedMidnightToUtc` — a UTC instant's own local
+ * calendar date (YYYY-MM-DD) in `timeZone`. SalesFactsService's own
+ * `business_date` column is computed once at ingestion time with this,
+ * so a ClickHouse query can filter by `business_date` directly instead
+ * of re-deriving the timezone conversion on every report call. */
+export function localBusinessDateOf(instant: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(instant);
+  const get = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}

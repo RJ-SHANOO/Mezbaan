@@ -11,3 +11,6 @@ minimumReleaseAgeExclude:
   - "@sentry/opentelemetry@11.11.0"
   - "@sentry/server-runtime-injection@11.11.0"
   - "@sentry/server-utils@11.11.0"
+permissions:
+  '@clickhouse/client':
+    skills: true

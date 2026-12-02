@@ -5,6 +5,7 @@ import { schema, withTenant, type Database } from "@mezbaan/db";
 import { businessDateRangeToUtc, localHourOf } from "./business-date-range.js";
 import { DATABASE } from "./db.module.js";
 import type { PaymentMethod } from "./payment-method-settings.service.js";
+import { SalesFactsService } from "./sales-facts.service.js";
 
 export interface DailySalesSummary {
   businessDate: string;
@@ -306,7 +307,10 @@ const FALLBACK_CURRENCY = "PKR";
  */
 @Injectable()
 export class SalesReportsService {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly salesFactsService: SalesFactsService,
+  ) {}
 
   async getDailySummary(params: { restaurantId: string; branchId: string; businessDate: string }): Promise<DailySalesSummary> {
     return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
@@ -506,59 +510,27 @@ export class SalesReportsService {
     });
   }
 
+  /**
+   * P4-18: moved to ClickHouse — this is the "heavy" report rule 9's
+   * section 3 entry names (a per-item join across every invoice/
+   * order_item/modifier row in range, previously re-derived on every
+   * call). `SalesFactsService` pre-resolves the category/variant join
+   * once at ingestion time instead; PostgreSQL stays the only financial
+   * record (rule 4) — this method still validates the branch exists in
+   * PostgreSQL first, same as every other report here, since ClickHouse
+   * itself has no foreign key to check against.
+   */
   async getSalesByProduct(params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<ProductSalesReport> {
-    return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
-      const branch = await this.requireBranch(tx, params.branchId);
-      const { start, end } = businessDateRangeToUtc(params.fromBusinessDate, params.toBusinessDate, branch.timezone);
-      const { itemRows, currency } = await this.billedItemsInRange(tx, params.branchId, start, end);
-
-      const byKey = new Map<string, ProductSalesEntry>();
-      for (const item of itemRows) {
-        const key = `${item.productId ?? ""}:${item.variantId ?? ""}`;
-        const entry = byKey.get(key) ?? { productId: item.productId, variantId: item.variantId, quantitySold: 0, netSalesMinor: 0n };
-        entry.quantitySold += item.quantity;
-        entry.netSalesMinor += item.netLineMinor;
-        byKey.set(key, entry);
-      }
-
-      return { branchId: params.branchId, fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate, currency, entries: Array.from(byKey.values()) };
-    });
+    await withTenant(this.db, { restaurantId: params.restaurantId }, (tx) => this.requireBranch(tx, params.branchId));
+    const { currency, entries } = await this.salesFactsService.queryByProduct(params);
+    return { branchId: params.branchId, fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate, currency, entries };
   }
 
+  /** P4-18: moved to ClickHouse, same reasoning as getSalesByProduct immediately above — the two share `SalesFactsService`'s one fact table, just grouped by a different already-resolved column. */
   async getSalesByCategory(params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<CategorySalesReport> {
-    return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
-      const branch = await this.requireBranch(tx, params.branchId);
-      const { start, end } = businessDateRangeToUtc(params.fromBusinessDate, params.toBusinessDate, branch.timezone);
-      const { itemRows, currency } = await this.billedItemsInRange(tx, params.branchId, start, end);
-
-      const variantIds = itemRows.filter((i) => i.variantId !== null).map((i) => i.variantId!);
-      const variantRows = variantIds.length > 0 ? await tx.select({ id: schema.productVariants.id, productId: schema.productVariants.productId }).from(schema.productVariants).where(inArray(schema.productVariants.id, variantIds)) : [];
-      const productIdByVariantId = new Map(variantRows.map((v) => [v.id, v.productId]));
-
-      const productIds = new Set<string>();
-      for (const item of itemRows) {
-        if (item.productId) productIds.add(item.productId);
-        else if (item.variantId) {
-          const pid = productIdByVariantId.get(item.variantId);
-          if (pid) productIds.add(pid);
-        }
-      }
-      const productRows = productIds.size > 0 ? await tx.select({ id: schema.products.id, categoryId: schema.products.categoryId }).from(schema.products).where(inArray(schema.products.id, Array.from(productIds))) : [];
-      const categoryIdByProductId = new Map(productRows.map((p) => [p.id, p.categoryId]));
-
-      const byCategory = new Map<string, { categoryId: string | null; quantitySold: number; netSalesMinor: bigint }>();
-      for (const item of itemRows) {
-        const resolvedProductId = item.productId ?? (item.variantId ? productIdByVariantId.get(item.variantId) : undefined) ?? null;
-        const categoryId = resolvedProductId ? (categoryIdByProductId.get(resolvedProductId) ?? null) : null;
-        const key = categoryId ?? "unresolved";
-        const entry = byCategory.get(key) ?? { categoryId, quantitySold: 0, netSalesMinor: 0n };
-        entry.quantitySold += item.quantity;
-        entry.netSalesMinor += item.netLineMinor;
-        byCategory.set(key, entry);
-      }
-
-      return { branchId: params.branchId, fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate, currency, entries: Array.from(byCategory.values()) };
-    });
+    await withTenant(this.db, { restaurantId: params.restaurantId }, (tx) => this.requireBranch(tx, params.branchId));
+    const { currency, entries } = await this.salesFactsService.queryByCategory(params);
+    return { branchId: params.branchId, fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate, currency, entries };
   }
 
   async getSalesByStaff(params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<StaffSalesReport> {
@@ -729,40 +701,6 @@ export class SalesReportsService {
       totalEstimatedProfitMinor: branchEntries.reduce((total, entry) => total + entry.estimatedProfitMinor, 0n),
       totalTaxCollectedMinor: branchEntries.reduce((total, entry) => total + entry.taxCollectedMinor, 0n),
     };
-  }
-
-  /** Billed, non-voided order items in `[start, end)` for `branchId`, with each item's own net line value (base + modifiers, minus its own item-level discount only — see this file's own P4-07 docs for the bill-level-discount gap) already computed. Shared by getSalesByProduct/getSalesByCategory so the two don't each re-derive the same join. */
-  private async billedItemsInRange(
-    tx: Database,
-    branchId: string,
-    start: Date,
-    end: Date,
-  ): Promise<{ itemRows: Array<{ productId: string | null; variantId: string | null; quantity: number; netLineMinor: bigint }>; currency: string }> {
-    const invoiceRows = await tx.select({ id: schema.invoices.id, currency: schema.invoices.currency }).from(schema.invoices).where(and(eq(schema.invoices.branchId, branchId), gte(schema.invoices.createdAt, start), lt(schema.invoices.createdAt, end)));
-    if (invoiceRows.length === 0) return { itemRows: [], currency: FALLBACK_CURRENCY };
-    const invoiceIds = invoiceRows.map((i) => i.id);
-    const currency = invoiceRows[0]?.currency ?? FALLBACK_CURRENCY;
-
-    const itemRows = await tx.select().from(schema.orderItems).where(and(inArray(schema.orderItems.invoiceId, invoiceIds), isNull(schema.orderItems.voidedAt)));
-    if (itemRows.length === 0) return { itemRows: [], currency };
-
-    const modifierRows = await tx.select().from(schema.orderItemModifiers).where(inArray(schema.orderItemModifiers.orderItemId, itemRows.map((i) => i.id)));
-
-    const resolved = itemRows.map((item) => {
-      const base = multiply(money(item.unitPriceMinor, item.currency), item.quantity);
-      const itemModifiers = modifierRows.filter((m) => m.orderItemId === item.id);
-      const modifiersTotal = itemModifiers.length > 0 ? sum(itemModifiers.map((m) => multiply(money(m.unitPriceMinor, m.currency), m.quantity))) : money(0n, item.currency);
-      const lineTotal = add(base, modifiersTotal);
-      const discountMinor =
-        item.discountPercentBasisPoints !== null
-          ? applyPercentageDiscount(lineTotal, item.discountPercentBasisPoints).discount.amountMinor
-          : item.discountAmountMinor !== null
-            ? applyFixedDiscount(lineTotal, money(item.discountAmountMinor, lineTotal.currency)).discount.amountMinor
-            : 0n;
-      return { productId: item.productId, variantId: item.variantId, quantity: item.quantity, netLineMinor: lineTotal.amountMinor - discountMinor };
-    });
-
-    return { itemRows: resolved, currency };
   }
 
   private async requireBranch(tx: Database, branchId: string): Promise<{ id: string; timezone: string }> {

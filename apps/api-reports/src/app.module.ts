@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import {
   AuditLogService,
+  ClickHouseModule,
   DbModule,
   HealthController,
   InventoryReportsController,
@@ -12,6 +13,7 @@ import {
   ReconciliationService,
   ReportExportRunnerService,
   ReportsQueueModule,
+  SalesFactsService,
   SalesReportsController,
   SalesReportsService,
   ScheduledReportExportsController,
@@ -27,6 +29,11 @@ import { ReportJobHandlersProvider } from "./report-job-handlers.provider.js";
 const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_password@localhost:5432/mezbaan";
 const DEFAULT_REDIS_URL = "redis://localhost:6379";
 const DEFAULT_REPORTS_QUEUE_CONCURRENCY = 2;
+// ClickHouse's own container defaults (infra/docker-compose.yml) — P4-18.
+const DEFAULT_CLICKHOUSE_URL = "http://localhost:8123";
+const DEFAULT_CLICKHOUSE_USER = "mezbaan";
+const DEFAULT_CLICKHOUSE_PASSWORD = "mezbaan_dev_password";
+const DEFAULT_CLICKHOUSE_DATABASE = "mezbaan";
 // Garage's local defaults (infra/.env.example) — same as apps/api-admin's own StorageModule.forRoot
 // wiring, since P4-09's scheduled export files go through the exact same S3-compatible store.
 const DEFAULT_S3_ENDPOINT = "http://localhost:9000";
@@ -54,7 +61,12 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
  * instead of across two. SalesReportsService/InventoryReportsService/
  * KitchenPrepTimeReportsService stay in `providers` — they're no longer
  * called from a controller directly, but ReportJobHandlersProvider still
- * needs them injected. */
+ * needs them injected.
+ *
+ * P4-18: ClickHouseModule/SalesFactsService — this process only ever
+ * reads from ClickHouse (SalesReportsService.getSalesByProduct/
+ * getSalesByCategory); apps/worker is the only writer, via
+ * KafkaIngestHandlerProvider. */
 @Module({
   imports: [
     DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL }),
@@ -62,6 +74,12 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
       redisUrl: process.env.REDIS_URL ?? DEFAULT_REDIS_URL,
       concurrency: process.env.REPORTS_QUEUE_CONCURRENCY ? Number(process.env.REPORTS_QUEUE_CONCURRENCY) : DEFAULT_REPORTS_QUEUE_CONCURRENCY,
       autoStart: true,
+    }),
+    ClickHouseModule.forRoot({
+      url: process.env.CLICKHOUSE_URL ?? DEFAULT_CLICKHOUSE_URL,
+      username: process.env.CLICKHOUSE_USER ?? DEFAULT_CLICKHOUSE_USER,
+      password: process.env.CLICKHOUSE_PASSWORD ?? DEFAULT_CLICKHOUSE_PASSWORD,
+      database: process.env.CLICKHOUSE_DATABASE ?? DEFAULT_CLICKHOUSE_DATABASE,
     }),
     // P4-09: ReportExportRunnerService's S3_CLIENT/STORAGE_OPTIONS — the same
     // store ImageUploadService/ExpenseAttachmentsService already use elsewhere.
@@ -77,6 +95,7 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
   controllers: [HealthController, MetricsController, SalesReportsController, ReconciliationFlagsController, KitchenPrepTimeReportsController, InventoryReportsController, ScheduledReportExportsController],
   providers: [
     SalesReportsService,
+    SalesFactsService,
     AuditLogService,
     TaxRulesService,
     TaxSettingsService,
