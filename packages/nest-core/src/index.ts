@@ -195,12 +195,25 @@ export { OutboxService, type OutboxEntry } from "./outbox.service.js";
 export {
   OutboxWorkerService,
   OUTBOX_WORKER_OPTIONS,
+  OUTBOX_MAX_ATTEMPTS,
+  backoffMs,
   type OutboxWorkerOptions,
   type OutboxHandler,
   type OutboxRecord,
   type OutboxBatchSummary,
 } from "./outbox-worker.service.js";
 export { OutboxModule } from "./outbox.module.js";
+export { KafkaModule, KAFKA_PRODUCER, type EventPublisher, type KafkaModuleOptions } from "./kafka.module.js";
+export {
+  OutboxRelayService,
+  OUTBOX_RELAY_OPTIONS,
+  OUTBOX_RELAY_TOPICS,
+  resolveOutboxRelayTopic,
+  type OutboxRelayOptions,
+  type OutboxRelayBatchSummary,
+  type OutboxRelayTopic,
+} from "./outbox-relay.service.js";
+export { OutboxRelayModule } from "./outbox-relay.module.js";
 export { CategoriesService, type CategoryRecord, type CreateCategoryParams, type UpdateCategoryParams } from "./categories.service.js";
 export { CategoriesController } from "./categories.controller.js";
 export {

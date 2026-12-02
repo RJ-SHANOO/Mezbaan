@@ -5,11 +5,14 @@ import {
   CommissionService,
   DbModule,
   HealthController,
+  KafkaModule,
   LoyaltySettingsService,
   LoyaltyService,
   MetricsController,
   NegativeStockFlagsService,
+  OUTBOX_RELAY_TOPICS,
   OutboxModule,
+  OutboxRelayModule,
   ReconciliationService,
   RecipesService,
   ReportExportRunnerService,
@@ -36,6 +39,8 @@ import { TaxAuthoritySubmissionHandlerProvider } from "./tax-authority-submissio
 
 const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_password@localhost:5432/mezbaan";
 const DEFAULT_REDIS_URL = "redis://localhost:6379";
+// Redpanda's own local default (infra/docker-compose.yml's "external" listener).
+const DEFAULT_KAFKA_BROKERS = "localhost:19092";
 // Garage's local defaults — same as every other StorageModule.forRoot wiring in this codebase.
 const DEFAULT_S3_ENDPOINT = "http://localhost:9000";
 const DEFAULT_S3_REGION = "garage";
@@ -67,10 +72,23 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
 // documented gap, not a bug (see docs/task-log.md#p4-10). Every other
 // event type still has no handler, which still goes through the normal
 // retry/dead-letter path (rule 16) rather than being skipped.
+//
+// P4-16's OutboxRelayModule is a fourth, independent poller on the same
+// outbox table — it publishes every row to Redpanda (keyed by
+// restaurantId) regardless of whether a business handler above also
+// exists for it, on its own disjoint `broker_*` columns (see outbox.ts's
+// schema docs). No real consumer reads any of these four topics yet —
+// that's P4-17's own, later task.
 @Module({
   imports: [
     DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL }),
     OutboxModule.forRoot({ autoStart: true, handlers: {} }),
+    KafkaModule.forRoot({
+      brokers: (process.env.KAFKA_BROKERS ?? DEFAULT_KAFKA_BROKERS).split(","),
+      clientId: "mezbaan-worker",
+      topics: OUTBOX_RELAY_TOPICS,
+    }),
+    OutboxRelayModule.forRoot({ autoStart: true }),
     CommissionRunModule.forRoot({ autoStart: true }),
     // P4-09: the third recurring job this process runs, same autoStart-only-here split as the two above.
     ScheduledReportExportQueueModule.forRoot({ redisUrl: process.env.REDIS_URL ?? DEFAULT_REDIS_URL, autoStart: true }),

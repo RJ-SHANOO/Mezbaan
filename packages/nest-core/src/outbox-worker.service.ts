@@ -41,13 +41,15 @@ export interface OutboxBatchSummary {
 
 const DEFAULT_POLL_INTERVAL_MS = 5_000;
 const DEFAULT_BATCH_SIZE = 20;
-const MAX_ATTEMPTS = 5;
+export const OUTBOX_MAX_ATTEMPTS = 5;
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 5 * 60 * 1_000;
 
 /** `attempts` is 1-based (the attempt that just failed). Doubles each attempt,
- * capped at MAX_BACKOFF_MS — mirrors sync_client.rs's backoff_duration. */
-function backoffMs(attempts: number): number {
+ * capped at MAX_BACKOFF_MS — mirrors sync_client.rs's backoff_duration.
+ * Exported so P4-16's OutboxRelayService reuses the exact same retry math
+ * rather than a second, silently-driftable copy. */
+export function backoffMs(attempts: number): number {
   const factor = 2 ** Math.min(Math.max(attempts - 1, 0), 10);
   return Math.min(INITIAL_BACKOFF_MS * factor, MAX_BACKOFF_MS);
 }
@@ -141,7 +143,7 @@ export class OutboxWorkerService implements OnModuleInit, OnModuleDestroy {
       } catch (error) {
         const attempts = record.attempts + 1;
         const message = error instanceof Error ? error.message : String(error);
-        if (attempts >= MAX_ATTEMPTS) {
+        if (attempts >= OUTBOX_MAX_ATTEMPTS) {
           this.logger.error(`outbox event ${record.id} (${record.eventType}) dead-lettered after ${attempts} attempts: ${message}`);
           await this.markDeadLetter(record.id, attempts, message);
           summary.deadLettered += 1;

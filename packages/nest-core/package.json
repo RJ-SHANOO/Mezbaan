@@ -24,6 +24,7 @@
     "exceljs": "^4.4.0",
     "ioredis": "^5.4.2",
     "jsonwebtoken": "^9.0.3",
+    "kafkajs": "^2.2.4",
     "pdfkit": "^0.21.0",
     "pino": "^10.4.0",
     "prom-client": "^15.1.3",

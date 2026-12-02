@@ -1,0 +1,2 @@
+DROP INDEX "outbox_broker_pending_idx";--> statement-breakpoint
+CREATE INDEX "outbox_broker_pending_idx" ON "outbox" USING btree ("broker_dead_letter","broker_available_at") WHERE "outbox"."published_at" IS NULL;

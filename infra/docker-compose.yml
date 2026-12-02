@@ -152,6 +152,37 @@ services:
     entrypoint: ["/bin/sh", "/garage-init.sh"]
     restart: "no"
 
+  # P4-16: single-node Redpanda broker (section 3 — "Redpanda through the Kafka
+  # API, fed by an outbox table"). `dev-container` mode disables the production
+  # safety rails (replication/resource checks) that don't make sense on one
+  # node. The `external` listener is what apps running on the host (every
+  # api-*/worker process, same as postgres/pgbouncer above) actually connect
+  # through; `internal` is for any future container-to-container use.
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.18
+    restart: unless-stopped
+    command:
+      - "redpanda"
+      - "start"
+      - "--mode"
+      - "dev-container"
+      - "--smp"
+      - "1"
+      - "--kafka-addr"
+      - "internal://0.0.0.0:9092,external://0.0.0.0:19092"
+      - "--advertise-kafka-addr"
+      - "internal://redpanda:9092,external://localhost:${REDPANDA_KAFKA_PORT:-19092}"
+    ports:
+      - "${REDPANDA_KAFKA_PORT:-19092}:19092"
+      - "${REDPANDA_ADMIN_PORT:-9644}:9644"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 volumes:
   postgres_data:
   valkey_data:
@@ -159,3 +190,4 @@ volumes:
   garage_data:
   prometheus_data:
   grafana_data:
+  redpanda_data:
