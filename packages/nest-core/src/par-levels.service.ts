@@ -73,6 +73,13 @@ const LEVEL_NOT_FOUND = "Par level not found";
  * (parQuantity - quantity) — that's P4-14's own, later task, which also
  * needs sales history this table has nothing to do with. This only
  * answers "is this item low right now."
+ *
+ * P4-15: `listAllWithCurrentStock` is the same branch-resolution and
+ * stock-join as `listLowStock`, just without the `quantity <= minQuantity`
+ * filter — ReorderSuggestionsService's own forecasted-shortfall check
+ * needs the full set (an item that's fine right now can still be
+ * projected to run low before the next likely restock), not only what's
+ * already low.
  */
 @Injectable()
 export class ParLevelsService {
@@ -153,6 +160,11 @@ export class ParLevelsService {
   }
 
   async listLowStock(params: ListLowStockParams): Promise<LowStockItemRecord[]> {
+    const all = await this.listAllWithCurrentStock(params);
+    return all.filter((row) => row.quantity <= row.minQuantity);
+  }
+
+  async listAllWithCurrentStock(params: ListLowStockParams): Promise<LowStockItemRecord[]> {
     return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
       let locationIds: string[] | undefined;
       if (params.storageLocationId !== undefined) {
@@ -172,14 +184,13 @@ export class ParLevelsService {
         .where(inArray(schema.stockLevels.storageLocationId, [...new Set(levelRows.map((row) => row.storageLocationId))]));
       const quantityByKey = new Map(stockRows.map((row) => [`${row.storageLocationId}:${row.itemId}`, row.quantity]));
 
-      const lowStock: LowStockItemRecord[] = [];
-      for (const level of levelRows) {
-        const quantity = quantityByKey.get(`${level.storageLocationId}:${level.itemId}`) ?? 0;
-        if (quantity <= level.minQuantity) {
-          lowStock.push({ storageLocationId: level.storageLocationId, itemId: level.itemId, quantity, minQuantity: level.minQuantity, parQuantity: level.parQuantity });
-        }
-      }
-      return lowStock;
+      return levelRows.map((level) => ({
+        storageLocationId: level.storageLocationId,
+        itemId: level.itemId,
+        quantity: quantityByKey.get(`${level.storageLocationId}:${level.itemId}`) ?? 0,
+        minQuantity: level.minQuantity,
+        parQuantity: level.parQuantity,
+      }));
     });
   }
 }

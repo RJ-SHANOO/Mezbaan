@@ -772,10 +772,22 @@ export {
   type ListLowStockQuery,
 } from "./par-levels.js";
 export {
+  TrendDirectionSchema,
+  type TrendDirection,
+  GetDemandForecastQuerySchema,
+  type GetDemandForecastQuery,
+  DemandForecastSchema,
+  type DemandForecast,
+} from "./demand-forecasting.js";
+export {
   ListReorderSuggestionsQuerySchema,
   type ListReorderSuggestionsQuery,
   ReorderSuggestionSchema,
   type ReorderSuggestion,
+  ListForecastedReorderSuggestionsQuerySchema,
+  type ListForecastedReorderSuggestionsQuery,
+  ForecastedReorderSuggestionSchema,
+  type ForecastedReorderSuggestion,
 } from "./reorder-suggestions.js";
 export {
   StockOnHandQuerySchema,

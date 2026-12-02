@@ -3,7 +3,9 @@ import { convertQuantity } from "@mezbaan/domain";
 import { and, gte, inArray, lt } from "drizzle-orm";
 import { schema, withTenant, type Database } from "@mezbaan/db";
 import { DATABASE } from "./db.module.js";
+import { DemandForecastingService, type TrendDirection } from "./demand-forecasting.service.js";
 import { ParLevelsService, type LowStockItemRecord } from "./par-levels.service.js";
+import { CONSUMPTION_MOVEMENT_TYPES, MS_PER_DAY } from "./stock-consumption.js";
 
 export interface ReorderSuggestionRecord {
   storageLocationId: string;
@@ -26,13 +28,32 @@ export interface GetReorderSuggestionsParams {
   lookbackDays?: number;
 }
 
+export interface ForecastedReorderSuggestionRecord {
+  storageLocationId: string;
+  itemId: string;
+  quantity: number;
+  minQuantity: number;
+  parQuantity: number;
+  lookbackDays: number;
+  horizonDays: number;
+  forecastedDailyDemand: number;
+  trendDirection: TrendDirection;
+  projectedQuantityAfterHorizon: number;
+  daysUntilShortfall: number | null;
+  suggestedOrderQuantity: number;
+  purchaseUnitId: string | null;
+  suggestedOrderQuantityInPurchaseUnit: number | null;
+}
+
+export interface GetForecastedReorderSuggestionsParams {
+  restaurantId: string;
+  branchId?: string;
+  storageLocationId?: string;
+  lookbackDays?: number;
+  horizonDays?: number;
+}
+
 const DEFAULT_LOOKBACK_DAYS = 30;
-const MS_PER_DAY = 86_400_000;
-/** Which movements count as "consumption" for the usage-rate estimate — a
- * sale leaving the building and a wastage write-off both permanently
- * remove stock the same way; a transfer/adjustment/count doesn't represent
- * demand at all, so it's deliberately excluded. */
-const CONSUMPTION_MOVEMENT_TYPES = ["sale", "wastage"] as const;
 
 /**
  * P4-14: a reorder suggestion for every item at or below its own
@@ -50,12 +71,21 @@ const CONSUMPTION_MOVEMENT_TYPES = ["sale", "wastage"] as const;
  * Reuses `ParLevelsService.listLowStock` for the actual trigger condition
  * (at or below min) rather than re-deriving it — a second copy of that
  * logic here would be a second place for the two to drift apart.
+ *
+ * P4-15: `getForecastedShortfalls` is "demand forecasting... linked to
+ * purchase suggestions" — a second, separate list (never merged into
+ * `getSuggestions`' own trigger condition) for an item that isn't low
+ * *yet* but is forecasted to be within a horizon, using
+ * DemandForecastingService's own statistical read of recent consumption
+ * history. Still just a suggestion, same as `getSuggestions` — nothing
+ * here creates a purchase order or orders anything on its own.
  */
 @Injectable()
 export class ReorderSuggestionsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly parLevelsService: ParLevelsService,
+    private readonly demandForecastingService: DemandForecastingService,
   ) {}
 
   async getSuggestions(params: GetReorderSuggestionsParams): Promise<ReorderSuggestionRecord[]> {
@@ -86,19 +116,94 @@ export class ReorderSuggestionsService {
         consumedByKey.set(key, (consumedByKey.get(key) ?? 0) - row.quantityDelta);
       }
 
-      const itemRows = await tx.select({ id: schema.inventoryItems.id, baseUnitId: schema.inventoryItems.baseUnitId, purchaseUnitId: schema.inventoryItems.purchaseUnitId }).from(schema.inventoryItems).where(inArray(schema.inventoryItems.id, itemIds));
-      const itemById = new Map(itemRows.map((row) => [row.id, row]));
-
-      const conversionRows = await tx.select().from(schema.inventoryItemUnitConversions).where(inArray(schema.inventoryItemUnitConversions.itemId, itemIds));
-      const factorsByItemId = new Map<string, Map<string, number>>();
-      for (const row of conversionRows) {
-        const factors = factorsByItemId.get(row.itemId) ?? new Map<string, number>();
-        factors.set(row.unitId, row.factorToBaseUnit);
-        factorsByItemId.set(row.itemId, factors);
-      }
+      const { itemById, factorsByItemId } = await this.loadItemUnitInfo(tx, itemIds);
 
       return lowStock.map((row) => this.toSuggestion(row, lookbackDays, consumedByKey, itemById, factorsByItemId));
     });
+  }
+
+  /** P4-15: every item NOT currently low (it would already be in
+   * `getSuggestions` otherwise) but whose forecasted consumption over
+   * `horizonDays` projects it below its own `minQuantity` before that
+   * horizon is up — an early warning a flat par-level check alone can't
+   * give, since that only ever looks at *right now*. The suggested
+   * quantity is `parQuantity - projectedQuantityAfterHorizon`, not
+   * `parQuantity - quantity` (which would be zero or negative — this item
+   * isn't low yet), since ordering only enough to cover today's gap would
+   * leave nothing for the horizon's own forecasted consumption.
+   */
+  async getForecastedShortfalls(params: GetForecastedReorderSuggestionsParams): Promise<ForecastedReorderSuggestionRecord[]> {
+    const all = await this.parLevelsService.listAllWithCurrentStock({ restaurantId: params.restaurantId, branchId: params.branchId, storageLocationId: params.storageLocationId });
+    const notYetLow = all.filter((row) => row.quantity > row.minQuantity);
+    if (notYetLow.length === 0) return [];
+
+    return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
+      const pairs = notYetLow.map((row) => ({ storageLocationId: row.storageLocationId, itemId: row.itemId }));
+      const forecasts = await this.demandForecastingService.getForecastsInTx(tx, pairs, params.lookbackDays, params.horizonDays);
+
+      const itemIds = [...new Set(notYetLow.map((row) => row.itemId))];
+      const { itemById, factorsByItemId } = await this.loadItemUnitInfo(tx, itemIds);
+
+      const shortfalls: ForecastedReorderSuggestionRecord[] = [];
+      for (const row of notYetLow) {
+        const forecast = forecasts.get(`${row.storageLocationId}:${row.itemId}`)!;
+        const projectedQuantityAfterHorizon = row.quantity - forecast.forecastedDemandOverHorizon;
+        if (projectedQuantityAfterHorizon >= row.minQuantity) continue;
+
+        const suggestedOrderQuantity = Math.max(row.parQuantity - projectedQuantityAfterHorizon, 0);
+        const item = itemById.get(row.itemId);
+        shortfalls.push({
+          storageLocationId: row.storageLocationId,
+          itemId: row.itemId,
+          quantity: row.quantity,
+          minQuantity: row.minQuantity,
+          parQuantity: row.parQuantity,
+          lookbackDays: forecast.lookbackDays,
+          horizonDays: forecast.horizonDays,
+          forecastedDailyDemand: forecast.forecastedDailyDemand,
+          trendDirection: forecast.trendDirection,
+          projectedQuantityAfterHorizon,
+          daysUntilShortfall: forecast.forecastedDailyDemand > 0 ? (row.quantity - row.minQuantity) / forecast.forecastedDailyDemand : null,
+          suggestedOrderQuantity,
+          purchaseUnitId: item?.purchaseUnitId ?? null,
+          suggestedOrderQuantityInPurchaseUnit: this.convertToPurchaseUnit(item, suggestedOrderQuantity, factorsByItemId),
+        });
+      }
+      return shortfalls;
+    });
+  }
+
+  private async loadItemUnitInfo(
+    tx: Database,
+    itemIds: string[],
+  ): Promise<{ itemById: Map<string, { id: string; baseUnitId: string; purchaseUnitId: string | null }>; factorsByItemId: Map<string, Map<string, number>> }> {
+    const itemRows = await tx.select({ id: schema.inventoryItems.id, baseUnitId: schema.inventoryItems.baseUnitId, purchaseUnitId: schema.inventoryItems.purchaseUnitId }).from(schema.inventoryItems).where(inArray(schema.inventoryItems.id, itemIds));
+    const itemById = new Map(itemRows.map((row) => [row.id, row]));
+
+    const conversionRows = await tx.select().from(schema.inventoryItemUnitConversions).where(inArray(schema.inventoryItemUnitConversions.itemId, itemIds));
+    const factorsByItemId = new Map<string, Map<string, number>>();
+    for (const row of conversionRows) {
+      const factors = factorsByItemId.get(row.itemId) ?? new Map<string, number>();
+      factors.set(row.unitId, row.factorToBaseUnit);
+      factorsByItemId.set(row.itemId, factors);
+    }
+    return { itemById, factorsByItemId };
+  }
+
+  private convertToPurchaseUnit(
+    item: { id: string; baseUnitId: string; purchaseUnitId: string | null } | undefined,
+    baseQuantity: number,
+    factorsByItemId: Map<string, Map<string, number>>,
+  ): number | null {
+    if (!item) return null;
+    if (item.purchaseUnitId === null) return baseQuantity;
+    try {
+      return convertQuantity(baseQuantity, item.baseUnitId, item.purchaseUnitId, item.baseUnitId, factorsByItemId.get(item.id) ?? new Map());
+    } catch {
+      // No conversion configured for this unit pair — the base-unit
+      // suggestion is still valid and returned regardless.
+      return null;
+    }
   }
 
   private toSuggestion(
@@ -113,21 +218,6 @@ export class ReorderSuggestionsService {
     const suggestedOrderQuantity = Math.max(row.parQuantity - row.quantity, 0);
     const item = itemById.get(row.itemId);
 
-    let suggestedOrderQuantityInPurchaseUnit: number | null = null;
-    if (item) {
-      if (item.purchaseUnitId === null) {
-        suggestedOrderQuantityInPurchaseUnit = suggestedOrderQuantity;
-      } else {
-        try {
-          suggestedOrderQuantityInPurchaseUnit = convertQuantity(suggestedOrderQuantity, item.baseUnitId, item.purchaseUnitId, item.baseUnitId, factorsByItemId.get(row.itemId) ?? new Map());
-        } catch {
-          // No conversion configured for this unit pair — the base-unit
-          // suggestion above is still valid and returned regardless.
-          suggestedOrderQuantityInPurchaseUnit = null;
-        }
-      }
-    }
-
     return {
       storageLocationId: row.storageLocationId,
       itemId: row.itemId,
@@ -136,7 +226,7 @@ export class ReorderSuggestionsService {
       parQuantity: row.parQuantity,
       suggestedOrderQuantity,
       purchaseUnitId: item?.purchaseUnitId ?? null,
-      suggestedOrderQuantityInPurchaseUnit,
+      suggestedOrderQuantityInPurchaseUnit: this.convertToPurchaseUnit(item, suggestedOrderQuantity, factorsByItemId),
       averageDailyUsage,
       daysOfStockRemaining: averageDailyUsage > 0 ? row.quantity / averageDailyUsage : null,
       lookbackDays,

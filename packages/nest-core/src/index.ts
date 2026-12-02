@@ -779,11 +779,21 @@ export {
 export { ParLevelsController, LowStockController } from "./par-levels.controller.js";
 export { ParLevelsModule } from "./par-levels.module.js";
 export {
+  DemandForecastingService,
+  type TrendDirection,
+  type DemandForecastRecord,
+  type GetDemandForecastParams,
+  type LocationItemPair,
+} from "./demand-forecasting.service.js";
+export { DemandForecastingController } from "./demand-forecasting.controller.js";
+export {
   ReorderSuggestionsService,
   type ReorderSuggestionRecord,
   type GetReorderSuggestionsParams,
+  type ForecastedReorderSuggestionRecord,
+  type GetForecastedReorderSuggestionsParams,
 } from "./reorder-suggestions.service.js";
-export { ReorderSuggestionsController } from "./reorder-suggestions.controller.js";
+export { ReorderSuggestionsController, ForecastedReorderSuggestionsController } from "./reorder-suggestions.controller.js";
 export { ReorderSuggestionsModule } from "./reorder-suggestions.module.js";
 export { CommissionService, type CommissionEntryRecord, type ProcessPaymentParams, type ProcessRefundParams } from "./commission.service.js";
 export { InventoryItemsService, type InventoryItemRecord, type CreateInventoryItemParams, type UpdateInventoryItemParams } from "./inventory-items.service.js";
