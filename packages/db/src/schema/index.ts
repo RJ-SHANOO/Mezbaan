@@ -113,3 +113,8 @@ export { inventoryBatches } from "./inventory-batches.js";
 export { branchStockTransfers } from "./branch-stock-transfers.js";
 export { branchStockTransferItems } from "./branch-stock-transfer-items.js";
 export { transferDiscrepancyReasonCodes } from "./transfer-discrepancy-reason-codes.js";
+export { centralPurchaseOrders } from "./central-purchase-orders.js";
+export { centralPurchaseOrderItems } from "./central-purchase-order-items.js";
+export { centralPurchaseOrderAllocations } from "./central-purchase-order-allocations.js";
+export { centralGoodsReceivedNotes } from "./central-goods-received-notes.js";
+export { centralGoodsReceivedNoteItems } from "./central-goods-received-note-items.js";

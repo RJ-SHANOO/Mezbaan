@@ -575,6 +575,13 @@
       "when": 1796159639017,
       "tag": "0081_cool_leopardon",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796188931546,
+      "tag": "0082_curious_hairball",
+      "breakpoints": true
     }
   ]
 }

@@ -34,6 +34,8 @@ REVOKE UPDATE, DELETE ON order_item_food_costs FROM mezbaan_app;
 REVOKE UPDATE, DELETE ON supplier_item_prices FROM mezbaan_app;
 REVOKE UPDATE, DELETE ON goods_received_notes FROM mezbaan_app;
 REVOKE UPDATE, DELETE ON goods_received_note_items FROM mezbaan_app;
+REVOKE UPDATE, DELETE ON central_goods_received_notes FROM mezbaan_app;
+REVOKE UPDATE, DELETE ON central_goods_received_note_items FROM mezbaan_app;
 REVOKE UPDATE, DELETE ON supplier_invoices FROM mezbaan_app;
 REVOKE UPDATE, DELETE ON supplier_invoice_items FROM mezbaan_app;
 REVOKE UPDATE, DELETE ON purchase_returns FROM mezbaan_app;
