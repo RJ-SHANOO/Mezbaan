@@ -1,0 +1,54 @@
+scope: mezbaan-ha
+namespace: /service/
+name: patroni-1
+
+restapi:
+  listen: 0.0.0.0:8008
+  connect_address: patroni-1:8008
+
+etcd3:
+  hosts: etcd:2379
+
+bootstrap:
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 10
+    maximum_lag_on_failover: 1048576
+    postgresql:
+      use_pg_rewind: true
+      parameters:
+        shared_preload_libraries: pg_stat_statements
+        wal_level: replica
+        hot_standby: "on"
+        max_wal_senders: 10
+        max_replication_slots: 10
+  # Same as infra/docker-compose.yml's plain `postgres` service — Patroni's
+  # own initdb step, not a forward migration (that's packages/db/drizzle,
+  # applied by the app the same way regardless of which cluster runs it).
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+  pg_hba:
+    - host replication replicator 0.0.0.0/0 md5
+    - host all all 0.0.0.0/0 md5
+
+postgresql:
+  listen: 0.0.0.0:5432
+  connect_address: patroni-1:5432
+  data_dir: /var/lib/postgresql/data/patroni
+  pgpass: /tmp/pgpass-patroni-1
+  authentication:
+    replication:
+      username: replicator
+      password: replicator_dev_password
+    superuser:
+      username: postgres
+      password: mezbaan_dev_password
+  parameters:
+    unix_socket_directories: "/var/run/postgresql"
+
+tags:
+  noloadbalance: false
+  clonefrom: false
+  nosync: false
