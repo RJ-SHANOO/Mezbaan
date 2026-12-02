@@ -203,7 +203,15 @@ export {
   type OutboxBatchSummary,
 } from "./outbox-worker.service.js";
 export { OutboxModule } from "./outbox.module.js";
-export { KafkaModule, KAFKA_PRODUCER, type EventPublisher, type KafkaModuleOptions } from "./kafka.module.js";
+export {
+  KafkaModule,
+  KAFKA_PRODUCER,
+  KAFKA_CLIENT,
+  DEFAULT_PARTITIONS_PER_TOPIC,
+  ensureTopics,
+  type EventPublisher,
+  type KafkaModuleOptions,
+} from "./kafka.module.js";
 export {
   OutboxRelayService,
   OUTBOX_RELAY_OPTIONS,
@@ -214,6 +222,18 @@ export {
   type OutboxRelayTopic,
 } from "./outbox-relay.service.js";
 export { OutboxRelayModule } from "./outbox-relay.module.js";
+export {
+  KafkaConsumerService,
+  KAFKA_CONSUMER_OPTIONS,
+  kafkaConsumerDeadLetterTotal,
+  type KafkaConsumerOptions,
+  type KafkaEventHandler,
+  type ConsumedEventEnvelope,
+} from "./kafka-consumer.service.js";
+export { KafkaConsumerModule } from "./kafka-consumer.module.js";
+export { KafkaLagMonitorService, KAFKA_LAG_MONITOR_OPTIONS, kafkaConsumerLag, type KafkaLagMonitorOptions } from "./kafka-lag-monitor.service.js";
+export { KafkaLagMonitorModule } from "./kafka-lag-monitor.module.js";
+export { KafkaIngestService } from "./kafka-ingest.service.js";
 export { CategoriesService, type CategoryRecord, type CreateCategoryParams, type UpdateCategoryParams } from "./categories.service.js";
 export { CategoriesController } from "./categories.controller.js";
 export {

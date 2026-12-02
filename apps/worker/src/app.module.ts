@@ -5,6 +5,9 @@ import {
   CommissionService,
   DbModule,
   HealthController,
+  KafkaConsumerModule,
+  KafkaIngestService,
+  KafkaLagMonitorModule,
   KafkaModule,
   LoyaltySettingsService,
   LoyaltyService,
@@ -31,6 +34,7 @@ import {
   TaxSettingsService,
 } from "@mezbaan/nest-core";
 import { CommissionHandlerProvider } from "./commission-handler.provider.js";
+import { KafkaIngestHandlerProvider } from "./kafka-ingest-handler.provider.js";
 import { LoyaltyEarnHandlerProvider } from "./loyalty-earn-handler.provider.js";
 import { ReconciliationHandlerProvider } from "./reconciliation-handler.provider.js";
 import { ScheduledReportExportHandlerProvider } from "./scheduled-report-export-handler.provider.js";
@@ -41,6 +45,11 @@ const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_passwor
 const DEFAULT_REDIS_URL = "redis://localhost:6379";
 // Redpanda's own local default (infra/docker-compose.yml's "external" listener).
 const DEFAULT_KAFKA_BROKERS = "localhost:19092";
+// P4-17: this worker's own consumer group for the ingest sink. `fromBeginning: true`
+// only matters on this group's very first run -- it exists so a freshly deployed
+// consumer picks up whatever already landed on the topics beforehand (P4-16's own
+// backlog is exactly this situation), not on every subsequent restart.
+const KAFKA_INGEST_GROUP_ID = "mezbaan-ingest";
 // Garage's local defaults — same as every other StorageModule.forRoot wiring in this codebase.
 const DEFAULT_S3_ENDPOINT = "http://localhost:9000";
 const DEFAULT_S3_REGION = "garage";
@@ -77,8 +86,16 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
 // outbox table — it publishes every row to Redpanda (keyed by
 // restaurantId) regardless of whether a business handler above also
 // exists for it, on its own disjoint `broker_*` columns (see outbox.ts's
-// schema docs). No real consumer reads any of these four topics yet —
-// that's P4-17's own, later task.
+// schema docs).
+//
+// P4-17 adds the consumer side: KafkaConsumerModule (wired up by
+// KafkaIngestHandlerProvider's own onModuleInit, same registerHandler+
+// start() reasoning as every other handler provider above) reads all
+// four topics into kafka_consumed_events, idempotently (the row's own id
+// IS the original outbox event's id — see that table's schema docs).
+// KafkaLagMonitorModule is a separate periodic job exposing this group's
+// per-topic consumer lag on /metrics, the same Prometheus registry every
+// other metric in this process already uses.
 @Module({
   imports: [
     DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL }),
@@ -89,6 +106,8 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
       topics: OUTBOX_RELAY_TOPICS,
     }),
     OutboxRelayModule.forRoot({ autoStart: true }),
+    KafkaConsumerModule.forRoot({ groupId: KAFKA_INGEST_GROUP_ID, topics: OUTBOX_RELAY_TOPICS, fromBeginning: true }),
+    KafkaLagMonitorModule.forRoot({ groupId: KAFKA_INGEST_GROUP_ID, topics: OUTBOX_RELAY_TOPICS, autoStart: true }),
     CommissionRunModule.forRoot({ autoStart: true }),
     // P4-09: the third recurring job this process runs, same autoStart-only-here split as the two above.
     ScheduledReportExportQueueModule.forRoot({ redisUrl: process.env.REDIS_URL ?? DEFAULT_REDIS_URL, autoStart: true }),
@@ -130,6 +149,8 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
     { provide: TAX_AUTHORITY_CLIENTS, useValue: new Map() },
     TaxAuthoritySubmissionService,
     TaxAuthoritySubmissionHandlerProvider,
+    KafkaIngestService,
+    KafkaIngestHandlerProvider,
   ],
 })
 export class AppModule {}

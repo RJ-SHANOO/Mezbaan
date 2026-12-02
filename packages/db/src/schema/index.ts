@@ -22,6 +22,7 @@ export { settlementStatements } from "./settlement-statements.js";
 export { settlementPayments } from "./settlement-payments.js";
 export { syncOperations } from "./sync-operations.js";
 export { outbox } from "./outbox.js";
+export { kafkaConsumedEvents } from "./kafka-consumed-events.js";
 export { categories } from "./categories.js";
 export { products } from "./products.js";
 export { productBranchAvailability } from "./product-branch-availability.js";

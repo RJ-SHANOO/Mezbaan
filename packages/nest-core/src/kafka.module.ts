@@ -2,6 +2,11 @@ import { Logger, Module, type DynamicModule } from "@nestjs/common";
 import { Kafka, type Producer } from "kafkajs";
 
 export const KAFKA_PRODUCER = Symbol("KAFKA_PRODUCER");
+/** P4-17: the raw client, for anything that needs its own consumer/admin
+ * instance (KafkaConsumerService, KafkaLagMonitorService) rather than just
+ * the producer — keeps brokers/clientId/timeouts configured in exactly
+ * one place. */
+export const KAFKA_CLIENT = Symbol("KAFKA_CLIENT");
 
 /** Narrow interface OutboxRelayService depends on, not the kafkajs client
  * directly — lets a test inject a fake publisher with no real broker,
@@ -25,7 +30,7 @@ export interface KafkaModuleOptions {
 
 const CONNECTION_TIMEOUT_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 10_000;
-const DEFAULT_PARTITIONS_PER_TOPIC = 6;
+export const DEFAULT_PARTITIONS_PER_TOPIC = 6;
 
 class KafkaEventPublisher implements EventPublisher {
   private readonly logger = new Logger(KafkaEventPublisher.name);
@@ -94,14 +99,20 @@ export class KafkaModule {
 
     return {
       module: KafkaModule,
-      providers: [{ provide: KAFKA_PRODUCER, useValue: publisher }],
-      exports: [KAFKA_PRODUCER],
+      providers: [
+        { provide: KAFKA_PRODUCER, useValue: publisher },
+        { provide: KAFKA_CLIENT, useValue: kafka },
+      ],
+      exports: [KAFKA_PRODUCER, KAFKA_CLIENT],
       global: true,
     };
   }
 }
 
-async function ensureTopics(kafka: Kafka, topics: readonly string[], numPartitions: number, logger: Logger): Promise<void> {
+/** Exported so KafkaConsumerModule (P4-17) can create its own `.dlq`
+ * topics the same idempotent way, using the shared `KAFKA_CLIENT`
+ * instance rather than opening a second connection with its own config. */
+export async function ensureTopics(kafka: Kafka, topics: readonly string[], numPartitions: number, logger: Logger): Promise<void> {
   const admin = kafka.admin();
   try {
     await admin.connect();
