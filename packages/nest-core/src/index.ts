@@ -234,6 +234,14 @@ export { KafkaConsumerModule } from "./kafka-consumer.module.js";
 export { KafkaLagMonitorService, KAFKA_LAG_MONITOR_OPTIONS, kafkaConsumerLag, type KafkaLagMonitorOptions } from "./kafka-lag-monitor.service.js";
 export { KafkaLagMonitorModule } from "./kafka-lag-monitor.module.js";
 export { KafkaIngestService } from "./kafka-ingest.service.js";
+export { AdminDbModule, ADMIN_DATABASE, type AdminDbModuleOptions } from "./admin-db.module.js";
+export {
+  PartitionMaintenanceService,
+  PARTITION_MAINTENANCE_OPTIONS,
+  type PartitionMaintenanceOptions,
+  type PartitionedTableConfig,
+} from "./partition-maintenance.service.js";
+export { PartitionMaintenanceModule } from "./partition-maintenance.module.js";
 export { ClickHouseModule, CLICKHOUSE_CLIENT, type ClickHouseModuleOptions, type ClickHouseClient } from "./clickhouse.module.js";
 export { SalesFactsService, type IngestInvoiceParams } from "./sales-facts.service.js";
 export { CategoriesService, type CategoryRecord, type CreateCategoryParams, type UpdateCategoryParams } from "./categories.service.js";

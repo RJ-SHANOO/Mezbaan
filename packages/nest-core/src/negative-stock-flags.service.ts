@@ -23,6 +23,11 @@ export interface CreateFlagParams {
   storageLocationId: string;
   itemId: string;
   stockLedgerId: string;
+  /** The stock_ledger row's own createdAt — P4-20's partitioned stock_ledger
+   * needs this for the composite FK (see negative-stock-flags.ts's own
+   * schema docs). Always the just-inserted row's own timestamp, never
+   * computed separately. */
+  stockLedgerCreatedAt: Date;
   quantityAfter: number;
 }
 
@@ -74,6 +79,7 @@ export class NegativeStockFlagsService {
         storageLocationId: params.storageLocationId,
         itemId: params.itemId,
         stockLedgerId: params.stockLedgerId,
+        stockLedgerCreatedAt: params.stockLedgerCreatedAt,
         quantityAfter: params.quantityAfter,
       })
       .returning();

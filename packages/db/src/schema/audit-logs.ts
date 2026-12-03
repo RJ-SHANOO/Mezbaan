@@ -1,4 +1,4 @@
-import { boolean, jsonb, pgPolicy, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { restaurants } from "./restaurants.js";
 import { tenantMatch } from "./rls.js";
 
@@ -17,11 +17,22 @@ import { tenantMatch } from "./rls.js";
  * on a restaurant's data or not, with no call site able to get it wrong or
  * forget it. Defaults to false for a system/background job (no request, no
  * tenant context to read).
+ *
+ * P4-20: partitioned by month on `createdAt` (section 5), with a
+ * 7-year retention policy `PartitionMaintenanceService` (apps/worker)
+ * enforces by dropping whole partitions once they age out — safe here
+ * (unlike stock_ledger/orders) only because nothing else in this schema
+ * holds a foreign key into this table, so a dropped partition can never
+ * orphan another row. PostgreSQL requires the partition key in every
+ * unique/primary-key constraint, so the primary key is `(id, createdAt)`
+ * rather than `id` alone. The `PARTITION BY RANGE` + per-month
+ * partitions live in a hand-written migration, since drizzle-kit can't
+ * express partitioning.
  */
 export const auditLogs = pgTable(
   "audit_logs",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
+    id: uuid("id").notNull().defaultRandom(),
     restaurantId: uuid("restaurant_id")
       .notNull()
       .references(() => restaurants.id),
@@ -38,7 +49,8 @@ export const auditLogs = pgTable(
     actingAsSuperAdmin: boolean("acting_as_super_admin").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  () => [
+  (table) => [
+    primaryKey({ columns: [table.id, table.createdAt] }),
     pgPolicy("audit_logs_tenant_isolation", {
       for: "all",
       using: tenantMatch,

@@ -603,6 +603,13 @@
       "when": 1796224268851,
       "tag": "0085_eager_omega_flight",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796275388831,
+      "tag": "0086_partition_stock_ledger_and_audit_logs",
+      "breakpoints": true
     }
   ]
 }

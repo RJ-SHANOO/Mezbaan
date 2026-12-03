@@ -241,6 +241,7 @@ export class StockLedgerService {
         storageLocationId: movement.storageLocationId,
         itemId: movement.itemId,
         stockLedgerId: movement.id,
+        stockLedgerCreatedAt: movement.createdAt,
         quantityAfter: snapshot.newQuantity,
       });
     }
@@ -339,6 +340,7 @@ export class StockLedgerService {
           storageLocationId: params.storageLocationId,
           itemId: movement.itemId,
           stockLedgerId: movement.id,
+          stockLedgerCreatedAt: movement.createdAt,
           quantityAfter: level.quantity,
         });
       }
@@ -439,6 +441,7 @@ export class StockLedgerService {
           storageLocationId: outbound.storageLocationId,
           itemId: outbound.itemId,
           stockLedgerId: outbound.id,
+          stockLedgerCreatedAt: outbound.createdAt,
           quantityAfter: outboundSnapshot.newQuantity,
         });
       }

@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import {
+  AdminDbModule,
   AuditLogService,
   ClickHouseModule,
   CommissionRunModule,
@@ -17,6 +18,7 @@ import {
   OUTBOX_RELAY_TOPICS,
   OutboxModule,
   OutboxRelayModule,
+  PartitionMaintenanceModule,
   ReconciliationService,
   RecipesService,
   ReportExportRunnerService,
@@ -44,6 +46,12 @@ import { SalesStockDeductionHandlerProvider } from "./sales-stock-deduction-hand
 import { TaxAuthoritySubmissionHandlerProvider } from "./tax-authority-submission-handler.provider.js";
 
 const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_password@localhost:5432/mezbaan";
+// Same owner role migrate.ts itself connects as — creating/dropping a
+// partition is DDL, which the app role was deliberately never granted.
+const DEFAULT_ADMIN_DATABASE_URL = "postgres://mezbaan:mezbaan_dev_password@localhost:5432/mezbaan";
+// P4-20: the owner's own choice, enforced going forward (nothing from this
+// pilot's short history is old enough to actually be dropped by it yet).
+const AUDIT_LOG_RETENTION_MONTHS = 84;
 const DEFAULT_REDIS_URL = "redis://localhost:6379";
 // Redpanda's own local default (infra/docker-compose.yml's "external" listener).
 const DEFAULT_KAFKA_BROKERS = "localhost:19092";
@@ -109,9 +117,22 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
 // fact table on the same delivery that already writes
 // kafka_consumed_events — this is the only process that writes to
 // ClickHouse; api-reports (read side) only queries it.
+//
+// P4-20's PartitionMaintenanceModule is the fourth recurring job this
+// process runs, same autoStart-only-here split as every other one —
+// keeps stock_ledger/audit_logs supplied with future monthly partitions
+// and drops audit_logs' own expired ones (never stock_ledger's: rule 4
+// forbids ever deleting a stock ledger row). Runs on AdminDbModule's own
+// owner-role connection, never the app role's DATABASE token, since
+// creating/dropping a partition is DDL the app role was never granted.
 @Module({
   imports: [
     DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL }),
+    AdminDbModule.forRoot({ connectionString: process.env.DATABASE_URL ?? DEFAULT_ADMIN_DATABASE_URL }),
+    PartitionMaintenanceModule.forRoot({
+      autoStart: true,
+      tables: [{ tableName: "stock_ledger" }, { tableName: "audit_logs", retentionMonths: AUDIT_LOG_RETENTION_MONTHS }],
+    }),
     OutboxModule.forRoot({ autoStart: true, handlers: {} }),
     KafkaModule.forRoot({
       brokers: (process.env.KAFKA_BROKERS ?? DEFAULT_KAFKA_BROKERS).split(","),

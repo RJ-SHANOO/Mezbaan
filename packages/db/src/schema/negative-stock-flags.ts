@@ -1,4 +1,4 @@
-import { index, numeric, pgPolicy, pgTable, timestamp, uuid } from "drizzle-orm/pg-core";
+import { foreignKey, index, numeric, pgPolicy, pgTable, timestamp, uuid } from "drizzle-orm/pg-core";
 import { branches } from "./branches.js";
 import { inventoryItems } from "./inventory-items.js";
 import { restaurants } from "./restaurants.js";
@@ -30,6 +30,14 @@ import { users } from "./users.js";
  * the review screen's "mark reviewed" action needs to update it in place
  * (same reasoning as invoice_reconciliation_flags, which left the same
  * door open but never built the action — this task does).
+ *
+ * P4-20: `stockLedgerCreatedAt` is a redundant-looking column that exists
+ * for exactly one reason — stock_ledger is now partitioned by month, so
+ * PostgreSQL requires its primary key to be `(id, createdAt)` rather than
+ * `id` alone, which means a foreign key pointing at it must reference
+ * both columns too. `StockLedgerService` always has the stock_ledger
+ * row it just inserted in scope when it creates a flag, so this is free
+ * to populate, not a real new piece of information to track.
  */
 export const negativeStockFlags = pgTable(
   "negative_stock_flags",
@@ -47,9 +55,8 @@ export const negativeStockFlags = pgTable(
     itemId: uuid("item_id")
       .notNull()
       .references(() => inventoryItems.id),
-    stockLedgerId: uuid("stock_ledger_id")
-      .notNull()
-      .references(() => stockLedger.id),
+    stockLedgerId: uuid("stock_ledger_id").notNull(),
+    stockLedgerCreatedAt: timestamp("stock_ledger_created_at", { withTimezone: true }).notNull(),
     quantityAfter: numeric("quantity_after", { mode: "number", precision: 18, scale: 6 }).notNull(),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     reviewedByUserId: uuid("reviewed_by_user_id").references(() => users.id),
@@ -57,6 +64,11 @@ export const negativeStockFlags = pgTable(
   },
   (table) => [
     index("negative_stock_flags_restaurant_created_idx").on(table.restaurantId, table.createdAt),
+    foreignKey({
+      columns: [table.stockLedgerId, table.stockLedgerCreatedAt],
+      foreignColumns: [stockLedger.id, stockLedger.createdAt],
+      name: "negative_stock_flags_stock_ledger_fk",
+    }),
     pgPolicy("negative_stock_flags_tenant_isolation", {
       for: "all",
       using: tenantMatch,

@@ -1,4 +1,4 @@
-import { bigint, index, numeric, pgPolicy, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, numeric, pgPolicy, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { branches } from "./branches.js";
 import { invoices } from "./invoices.js";
 import { inventoryBatches } from "./inventory-batches.js";
@@ -75,11 +75,25 @@ import { users } from "./users.js";
  * production, P3-18's void/refund disposition) — none of those pass a
  * batchId yet, a real, named gap (see docs/task-log.md#p4-11), not a bug;
  * recordMovementInTx never requires one.
+ *
+ * P4-20: partitioned by month on `createdAt` (section 5 — "partition
+ * orders, ledger rows and audit logs by month"), this codebase's
+ * busiest-growing table and the natural first candidate. PostgreSQL
+ * requires the partition key in every unique/primary-key constraint, so
+ * the primary key is `(id, createdAt)` rather than `id` alone —
+ * negative_stock_flags' own FK into this table became a composite one
+ * for the same reason (see that file's own docs). The actual
+ * `PARTITION BY RANGE` + per-month partitions live in a hand-written
+ * migration (drizzle-kit can't express partitioning), and
+ * `PartitionMaintenanceService` (apps/worker) keeps future months ahead
+ * of time — never dropped automatically, since rule 4 forbids ever
+ * deleting a stock ledger row and a dropped partition is a delete by
+ * another name.
  */
 export const stockLedger = pgTable(
   "stock_ledger",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
+    id: uuid("id").notNull().defaultRandom(),
     restaurantId: uuid("restaurant_id")
       .notNull()
       .references(() => restaurants.id),
@@ -117,6 +131,7 @@ export const stockLedger = pgTable(
     // filters by branchId plus a createdAt range — always both, never
     // either alone.
     index("stock_ledger_branch_created_idx").on(table.branchId, table.createdAt),
+    primaryKey({ columns: [table.id, table.createdAt] }),
     pgPolicy("stock_ledger_tenant_isolation", {
       for: "all",
       using: tenantMatch,
