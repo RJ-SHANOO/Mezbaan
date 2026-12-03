@@ -15,3 +15,6 @@ minimumReleaseAgeExclude:
 permissions:
   '@clickhouse/client':
     skills: true
+skills:
+  dirs:
+    - .claude/skills
