@@ -1,0 +1,14 @@
+{
+  "name": "@mezbaan/k6-fixtures",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "P4-22: seeds fixture data (restaurant, branch, user, device tokens) that infra/k6's load test scripts run against.",
+  "scripts": {
+    "seed": "node seed-fixture.mjs"
+  },
+  "dependencies": {
+    "@mezbaan/db": "workspace:*",
+    "drizzle-orm": "^0.45.4"
+  }
+}

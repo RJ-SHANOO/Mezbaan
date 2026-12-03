@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "infra/k6"
 allowBuilds:
   esbuild: true
   msgpackr-extract: true
