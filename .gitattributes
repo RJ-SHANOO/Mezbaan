@@ -1,0 +1,5 @@
+# P4-21: this repo's first .sh files — force LF regardless of the local
+# core.autocrlf setting, since a CRLF line ending (and a CRLF-corrupted
+# "#!/bin/sh\r" shebang in particular) can fail outright on Linux, which
+# is where these actually run in any real deployment.
+*.sh text eol=lf

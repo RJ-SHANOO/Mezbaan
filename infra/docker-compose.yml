@@ -1,9 +1,26 @@
 name: mezbaan
 
 services:
+  # P4-21: a fresh named volume mounts root-owned by default, and the
+  # postgres image's own entrypoint only ever chowns $PGDATA, not an
+  # extra mount point this compose file adds — same one-shot-init
+  # pattern garage-init already uses below, just fixing ownership
+  # instead of provisioning a bucket. Must finish before postgres starts
+  # writing to /archive.
+  postgres-wal-archive-init:
+    image: alpine:3.20
+    volumes:
+      - postgres_wal_archive:/archive
+      - postgres_backups:/backups
+    entrypoint: ["sh", "-c", "chown 70:70 /archive /backups"]
+    restart: "no"
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    depends_on:
+      postgres-wal-archive-init:
+        condition: service_completed_successfully
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mezbaan}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mezbaan_dev_password}
@@ -15,6 +32,14 @@ services:
     # active before migrations ever run. log_min_duration_statement is the slow-query
     # logging half of this task: anything slower than the threshold is logged by
     # Postgres itself, visible via `docker compose logs postgres`.
+    #
+    # P4-21: archive_mode/archive_command continuously ship completed WAL
+    # segments to /archive (a separate volume) — no new tool, just
+    # PostgreSQL's own built-in WAL archiving. Combined with a periodic
+    # pg_basebackup (see docs/runbooks/restore.md), this is what makes
+    # point-in-time recovery possible at all: a base backup alone can
+    # only restore to the moment it was taken, and WAL archiving alone
+    # has nothing to replay forward from.
     command:
       - "postgres"
       - "-c"
@@ -23,10 +48,18 @@ services:
       - "pg_stat_statements.track=all"
       - "-c"
       - "log_min_duration_statement=${SLOW_QUERY_LOG_MS:-200}"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "archive_mode=on"
+      - "-c"
+      - "archive_command=test ! -f /archive/%f && cp %p /archive/%f"
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - postgres_wal_archive:/archive
+      - postgres_backups:/backups
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mezbaan} -d ${POSTGRES_DB:-mezbaan}"]
       interval: 5s
@@ -297,6 +330,8 @@ services:
 
 volumes:
   postgres_data:
+  postgres_wal_archive:
+  postgres_backups:
   valkey_data:
   garage_meta:
   garage_data:
