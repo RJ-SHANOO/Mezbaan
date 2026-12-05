@@ -1,0 +1,6 @@
+{
+  "installCommand": "corepack enable && corepack prepare pnpm@12.16.1 --activate && pnpm install --filter @mezbaan/web... --frozen-lockfile",
+  "buildCommand": "pnpm --filter @mezbaan/web build",
+  "outputDirectory": "apps/web/dist",
+  "framework": null
+}
