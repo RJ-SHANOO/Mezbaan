@@ -34,6 +34,7 @@ import { PriceListsController } from "./price-lists.controller.js";
 import { MenuSnapshotCacheService } from "./menu-snapshot-cache.service.js";
 import { PriceListsService } from "./price-lists.service.js";
 import { PriceResolutionService } from "./price-resolution.service.js";
+import { InventoryBatchesService } from "./inventory-batches.service.js";
 import { NegativeStockFlagsService } from "./negative-stock-flags.service.js";
 import { RecipesService } from "./recipes.service.js";
 import { StockLedgerService } from "./stock-ledger.service.js";
@@ -134,6 +135,7 @@ export class CatalogModule {
         StockLevelsService,
         NegativeStockFlagsService,
         StockLedgerService,
+        InventoryBatchesService,
       ],
       exports: [
         CategoriesService,
