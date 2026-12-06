@@ -4,9 +4,11 @@ import { add, money, requiredRawQuantity, scaleMoneyByQuantity, type Money } fro
 import { inArray } from "drizzle-orm";
 import { schema, withTenant, type Database } from "@mezbaan/db";
 import { DATABASE } from "./db.module.js";
+import { InventoryBatchesService } from "./inventory-batches.service.js";
 import { convertItemQuantityToBaseUnit } from "./item-quantity-conversion.js";
 import { RecipesService } from "./recipes.service.js";
 import { StockLedgerService, type StockMovementRecord } from "./stock-ledger.service.js";
+import { consumeStockWithFefo } from "./stock-deduction-shared.js";
 
 export interface RecordProductionBatchParams {
   restaurantId: string;
@@ -49,6 +51,14 @@ const CROSS_BRANCH_PRODUCTION =
  * claim: a sauce made partly from a never-yet-purchased-with-a-recorded-
  * cost ingredient will show a lower cost than it actually took.
  *
+ * P4-11: a `tracksExpiry` ingredient is consumed in FEFO (first-expiry-
+ * first-out) order across however many of its own tracked batches it
+ * takes to cover the line's quantity, via `consumeStockWithFefo` — one
+ * `recordMovementInTx` call per batch allocation instead of the single
+ * call every other ingredient still gets. The output cost sum below
+ * accounts for this: it folds in every movement a line produced, not just
+ * one, since a FEFO-split line can return more than one.
+ *
  * Only a *direct* self-reference in the recipe is guarded against
  * (RecipesService.createOrReplace) — a deeper cycle (sauce A uses sauce
  * B, sauce B uses sauce A) is not detected here either, and would recurse
@@ -65,6 +75,7 @@ export class ProductionService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly recipesService: RecipesService,
     private readonly stockLedgerService: StockLedgerService,
+    private readonly inventoryBatchesService: InventoryBatchesService,
   ) {}
 
   async recordBatch(params: RecordProductionBatchParams): Promise<ProductionBatchResult> {
@@ -86,21 +97,23 @@ export class ProductionService {
         const rawInLineUnit = requiredRawQuantity(neededInLineUnit, line.yieldPercent);
         const rawInBaseUnit = await convertItemQuantityToBaseUnit(tx, line.itemId, rawInLineUnit, line.unitId);
 
-        const movement = await this.stockLedgerService.recordMovementInTx(tx, {
+        const lineMovements = await consumeStockWithFefo(tx, this.stockLedgerService, this.inventoryBatchesService, {
           restaurantId: params.restaurantId,
           actorUserId: params.actorUserId,
           storageLocationId: params.consumptionStorageLocationId,
           itemId: line.itemId,
+          quantity: rawInBaseUnit,
           movementType: "production",
-          quantityDelta: -rawInBaseUnit,
           productionBatchId,
           note: params.note,
         });
-        consumed.push(movement);
 
-        if (movement.unitCostMinor !== null && movement.currency !== null) {
-          const lineCost = scaleMoneyByQuantity(money(movement.unitCostMinor, movement.currency), rawInBaseUnit);
-          totalCost = totalCost ? add(totalCost, lineCost) : lineCost;
+        for (const movement of lineMovements) {
+          consumed.push(movement);
+          if (movement.unitCostMinor !== null && movement.currency !== null) {
+            const movementCost = scaleMoneyByQuantity(money(movement.unitCostMinor, movement.currency), -movement.quantityDelta);
+            totalCost = totalCost ? add(totalCost, movementCost) : movementCost;
+          }
         }
       }
 

@@ -100,8 +100,13 @@ const MS_PER_DAY = 86_400_000;
  * `StockLedgerService.recordMovement` call (one call per batch the
  * suggestion spans) — the actual decrement happens there, in the same
  * place every other stock decrease already goes through, not duplicated
- * here. See docs/task-log.md#p4-11 for which existing consumption flows
- * (sales, production, void/refund disposition) don't call this yet.
+ * here. Consumption flows that actually want FEFO-ordered decrements
+ * (sales, production, a void's wastage disposition) go through
+ * `consumeStockWithFefo` in stock-deduction-shared.ts instead of calling
+ * this directly — that helper calls `suggestFefoConsumptionInTx`, then
+ * drives one `StockLedgerService.recordMovementInTx` per allocation so
+ * each one stamps its own `batchId` and decrements that batch's own
+ * `remainingQuantity`.
  */
 @Injectable()
 export class InventoryBatchesService {
@@ -191,21 +196,29 @@ export class InventoryBatchesService {
 
   /** Pure read — see this class's own docs for why it never mutates anything. Earliest expiry first; a batch with no expiry date sorts last, since there's no urgency to a date that isn't there. A batch already at or below zero remaining is never suggested. */
   async suggestFefoConsumption(params: SuggestFefoConsumptionParams): Promise<FefoSuggestionRecord> {
+    return withTenant(this.db, { restaurantId: params.restaurantId }, (tx) => this.suggestFefoConsumptionInTx(tx, params));
+  }
+
+  /** Same as `suggestFefoConsumption`, but runs inside a `tx` the caller
+   * already has open — for a consumption flow (a sale, a production batch,
+   * a void's wastage disposition) that needs this suggestion and then the
+   * actual per-batch stock_ledger decrements to all commit as one atomic
+   * unit. See `consumeStockWithFefo` in stock-deduction-shared.ts, the
+   * actual caller every one of those flows goes through. */
+  async suggestFefoConsumptionInTx(tx: Database, params: SuggestFefoConsumptionParams): Promise<FefoSuggestionRecord> {
     if (params.quantityNeeded <= 0) throw new BadRequestException(QUANTITY_POSITIVE);
 
-    const batches = await withTenant(this.db, { restaurantId: params.restaurantId }, (tx) =>
-      tx
-        .select()
-        .from(schema.inventoryBatches)
-        .where(
-          and(
-            eq(schema.inventoryBatches.storageLocationId, params.storageLocationId),
-            eq(schema.inventoryBatches.itemId, params.itemId),
-            gt(schema.inventoryBatches.remainingQuantity, 0),
-          ),
-        )
-        .orderBy(asc(schema.inventoryBatches.expiryDate), asc(schema.inventoryBatches.createdAt)),
-    );
+    const batches = await tx
+      .select()
+      .from(schema.inventoryBatches)
+      .where(
+        and(
+          eq(schema.inventoryBatches.storageLocationId, params.storageLocationId),
+          eq(schema.inventoryBatches.itemId, params.itemId),
+          gt(schema.inventoryBatches.remainingQuantity, 0),
+        ),
+      )
+      .orderBy(asc(schema.inventoryBatches.expiryDate), asc(schema.inventoryBatches.createdAt));
 
     const allocations: FefoAllocationRecord[] = [];
     let remaining = params.quantityNeeded;

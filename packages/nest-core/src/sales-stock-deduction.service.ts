@@ -2,8 +2,9 @@ import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { schema, withTenant, type Database } from "@mezbaan/db";
 import { DATABASE } from "./db.module.js";
+import { InventoryBatchesService } from "./inventory-batches.service.js";
 import { StockLedgerService, type StockMovementRecord } from "./stock-ledger.service.js";
-import { computeInvoiceLineCostsBatch, expandInvoiceIngredientsBatch, findDefaultSaleDeductionLocation } from "./stock-deduction-shared.js";
+import { computeInvoiceLineCostsBatch, consumeStockWithFefo, expandInvoiceIngredientsBatch, findDefaultSaleDeductionLocation } from "./stock-deduction-shared.js";
 
 export interface DeductStockForInvoiceParams {
   restaurantId: string;
@@ -76,6 +77,16 @@ const INVOICE_NOT_FOUND = "Invoice not found";
  * batch this way. The idempotency guard below is unchanged by any of
  * this — still the first thing checked, still what actually prevents a
  * double deduction.
+ *
+ * P4-11: that bulk path is only safe for an ingredient that doesn't track
+ * expiry — `recordSaleDeductionsInTx` has no notion of a batchId. A
+ * `tracksExpiry` ingredient is carved out before the bulk call and
+ * deducted individually via `consumeStockWithFefo`, one or more
+ * FEFO-ordered `recordMovementInTx` calls (one per batch it has to span)
+ * instead of one bulk row — still inside the same transaction, still
+ * covered by the same idempotency guard, just not batched the same way.
+ * Ordinary, non-expiry-tracked ingredients (the common case) are
+ * unaffected and still go through the fast bulk path exactly as before.
  */
 @Injectable()
 export class SalesStockDeductionService {
@@ -84,6 +95,7 @@ export class SalesStockDeductionService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly stockLedgerService: StockLedgerService,
+    private readonly inventoryBatchesService: InventoryBatchesService,
   ) {}
 
   async deductForInvoice(params: DeductStockForInvoiceParams): Promise<DeductStockForInvoiceResult> {
@@ -151,13 +163,49 @@ export class SalesStockDeductionService {
       }
 
       const deductions = new Map([...totalRequired].filter(([, quantity]) => quantity !== 0));
-      const deducted = await this.stockLedgerService.recordSaleDeductionsInTx(tx, {
-        restaurantId: params.restaurantId,
-        actorUserId: invoice.actorUserId,
-        storageLocationId: defaultLocation.id,
-        invoiceId: params.invoiceId,
-        deductions,
-      });
+
+      // P4-11: a tracksExpiry ingredient can't go through the bulk path
+      // below (it has no concept of a batchId) — carve those out first.
+      const itemIds = [...deductions.keys()];
+      const expiryTrackedItemIds =
+        itemIds.length === 0
+          ? new Set<string>()
+          : new Set(
+              (
+                await tx
+                  .select({ id: schema.inventoryItems.id })
+                  .from(schema.inventoryItems)
+                  .where(and(inArray(schema.inventoryItems.id, itemIds), eq(schema.inventoryItems.tracksExpiry, true)))
+              ).map((row) => row.id),
+            );
+
+      const deducted: StockMovementRecord[] = [];
+      for (const itemId of expiryTrackedItemIds) {
+        const quantity = deductions.get(itemId);
+        if (quantity === undefined) continue;
+        deductions.delete(itemId);
+        const movements = await consumeStockWithFefo(tx, this.stockLedgerService, this.inventoryBatchesService, {
+          restaurantId: params.restaurantId,
+          actorUserId: invoice.actorUserId,
+          storageLocationId: defaultLocation.id,
+          itemId,
+          quantity,
+          movementType: "sale",
+          invoiceId: params.invoiceId,
+        });
+        deducted.push(...movements);
+      }
+
+      if (deductions.size > 0) {
+        const bulkDeducted = await this.stockLedgerService.recordSaleDeductionsInTx(tx, {
+          restaurantId: params.restaurantId,
+          actorUserId: invoice.actorUserId,
+          storageLocationId: defaultLocation.id,
+          invoiceId: params.invoiceId,
+          deductions,
+        });
+        deducted.push(...bulkDeducted);
+      }
 
       return { invoiceId: params.invoiceId, deducted };
     });

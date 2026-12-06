@@ -71,6 +71,7 @@ const UNIT_NOT_FOUND = "Unit not found";
 const RECIPE_NOT_FOUND = "Recipe not found";
 const EXACTLY_ONE_OWNER = "exactly one of productId, variantId, modifierOptionId or semiFinishedItemId must be given";
 const SELF_REFERENCING_RECIPE = "a semi-finished item's recipe can't use itself as an ingredient";
+const CYCLIC_RECIPE = "this recipe would create a cycle — one of its ingredients already (directly or through its own recipe) requires this item back as an ingredient";
 
 /**
  * P3-13/P3-14/P3-15: what a product/variant, a modifier option (e.g.
@@ -86,9 +87,17 @@ const SELF_REFERENCING_RECIPE = "a semi-finished item's recipe can't use itself 
  * P3-19 decides how snapshotting actually works later. Summing a base
  * recipe with every selected modifier's own recipe, and recursively
  * expanding any semi-finished ingredient into its own recipe, is P3-17's
- * job, not this one — see recipes.ts's own docs for the one cycle check
- * this service *does* make (direct self-reference) versus the deeper
- * ones it deliberately leaves to whichever task actually walks the tree.
+ * job, not this one.
+ *
+ * `createOrReplace` guards two shapes of cycle: a direct self-reference
+ * (an item naming itself as its own ingredient) and a deeper one — sauce
+ * A's recipe uses sauce B, whose own already-saved recipe (directly, or
+ * through whatever it itself depends on) uses sauce A back.
+ * `requireNoCycle` only ever walks *already-committed* recipes reachable
+ * from this call's own new ingredient list — it can't walk a cycle that
+ * doesn't exist yet, so that's exactly enough to stop this call from
+ * being the edge that finally closes a loop, without needing to
+ * re-validate the whole graph on every unrelated edit.
  */
 @Injectable()
 export class RecipesService {
@@ -122,6 +131,10 @@ export class RecipesService {
       const itemIds = [...new Set(params.items.map((item) => item.itemId))];
       const itemRows = await tx.select({ id: schema.inventoryItems.id }).from(schema.inventoryItems).where(inArray(schema.inventoryItems.id, itemIds));
       if (itemRows.length !== itemIds.length) throw new NotFoundException(ITEM_NOT_FOUND);
+
+      if (params.semiFinishedItemId !== undefined) {
+        await this.requireNoCycle(tx, params.semiFinishedItemId, itemIds);
+      }
 
       const unitIds = [...new Set(params.items.map((item) => item.unitId))];
       const unitRows = await tx.select({ id: schema.units.id }).from(schema.units).where(inArray(schema.units.id, unitIds));
@@ -205,6 +218,41 @@ export class RecipesService {
         tx,
       );
     });
+  }
+
+  /**
+   * Walks the recipe graph already committed in the DB, starting from
+   * `directIngredientItemIds` (this call's own new recipe lines, not yet
+   * saved), to check whether `semiFinishedItemId` itself is reachable —
+   * i.e. whether saving this recipe would close a cycle. A plain BFS: for
+   * each ingredient that itself owns a recipe (only a semi-finished item
+   * can), fetch that recipe's own lines and continue from there, stopping
+   * the moment `semiFinishedItemId` turns up or the frontier is exhausted.
+   * `visited` both prevents revisiting a node and bounds the walk — the
+   * existing graph can't have its own cycle (this same check already
+   * prevents one from ever being saved), so termination doesn't depend on
+   * it, but it's cheap insurance against a wasted repeat query either way.
+   */
+  private async requireNoCycle(tx: Database, semiFinishedItemId: string, directIngredientItemIds: string[]): Promise<void> {
+    const queue = [...directIngredientItemIds];
+    const visited = new Set(queue);
+
+    while (queue.length > 0) {
+      const currentItemId = queue.shift()!;
+      if (currentItemId === semiFinishedItemId) throw new BadRequestException(CYCLIC_RECIPE);
+
+      const recipeRows = await tx.select({ id: schema.recipes.id }).from(schema.recipes).where(eq(schema.recipes.semiFinishedItemId, currentItemId));
+      const recipe = recipeRows[0];
+      if (!recipe) continue; // a leaf ingredient (raw, or semi-finished with no recipe saved yet) — nothing further to walk.
+
+      const childRows = await tx.select({ itemId: schema.recipeItems.itemId }).from(schema.recipeItems).where(eq(schema.recipeItems.recipeId, recipe.id));
+      for (const child of childRows) {
+        if (!visited.has(child.itemId)) {
+          visited.add(child.itemId);
+          queue.push(child.itemId);
+        }
+      }
+    }
   }
 
   private requireExactlyOneOwner(params: RecipeOwnerParams): SQL {

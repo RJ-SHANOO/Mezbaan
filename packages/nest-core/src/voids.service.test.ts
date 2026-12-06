@@ -5,6 +5,7 @@ import { createDb, createPool, schema, withTenant, type Database } from "@mezbaa
 import type { Pool } from "pg";
 import { AuditLogService } from "./audit-log.service.js";
 import { CategoriesService } from "./categories.service.js";
+import { InventoryBatchesService } from "./inventory-batches.service.js";
 import { ManagerPinService } from "./manager-pin.service.js";
 import { OrderItemsService } from "./order-items.service.js";
 import { computeOrderTotal, OrdersService } from "./orders.service.js";
@@ -51,7 +52,8 @@ beforeAll(async () => {
   const stockLevelsService = new StockLevelsService(db);
   const negativeStockFlagsService = new NegativeStockFlagsService(db, auditLogService);
   const stockLedgerService = new StockLedgerService(db, auditLogService, stockLevelsService, negativeStockFlagsService);
-  service = new VoidsService(db, auditLogService, managerPinService, recipesService, stockLedgerService);
+  const inventoryBatchesService = new InventoryBatchesService(db, auditLogService, stockLedgerService);
+  service = new VoidsService(db, auditLogService, managerPinService, recipesService, stockLedgerService, inventoryBatchesService);
 
   // Same "don't depend on seed.ts having run" reasoning as discounts.service.test.ts
   // — grant the real pos.void.approve key directly, idempotently, since VoidsService

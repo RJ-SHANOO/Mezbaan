@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { schema, withTenant, type Database } from "@mezbaan/db";
 import { AuditLogService } from "./audit-log.service.js";
 import { decodeCursor, seekCondition, toPage, type CursorFields, type Page } from "./cursor-pagination.js";
@@ -23,11 +23,6 @@ export interface CreateFlagParams {
   storageLocationId: string;
   itemId: string;
   stockLedgerId: string;
-  /** The stock_ledger row's own createdAt — P4-20's partitioned stock_ledger
-   * needs this for the composite FK (see negative-stock-flags.ts's own
-   * schema docs). Always the just-inserted row's own timestamp, never
-   * computed separately. */
-  stockLedgerCreatedAt: Date;
   quantityAfter: number;
 }
 
@@ -61,6 +56,21 @@ const ALREADY_REVIEWED = "This flag has already been reviewed";
  * has looked at it, mark it reviewed — a flag is never deleted (it stays
  * visible in history filtered to reviewed=true), and never reviewed
  * twice.
+ *
+ * `create` resolves its own `stockLedgerCreatedAt` (P4-20's composite FK
+ * into the now-partitioned stock_ledger, keyed on (id, createdAt)) with a
+ * server-side subquery by `stockLedgerId`, rather than accepting the
+ * caller's own already-`.returning()`-fetched `Date` — a real bug, found
+ * live: Postgres's `timestamptz` column keeps microsecond precision, but
+ * node-postgres parses a returned timestamp into a plain JS `Date`, which
+ * only has millisecond precision. Reusing that round-tripped value as the
+ * FK's own `stockLedgerCreatedAt` therefore almost never exactly matched
+ * the row actually stored (any non-zero sub-millisecond remainder was
+ * silently dropped), so the FK insert failed with "Key is not present in
+ * table stock_ledger" on *every* negative-stock movement — exactly the
+ * case rule 12 says must never be blocked. The subquery reads the exact
+ * value straight from the row this same transaction just wrote, with no
+ * JS round trip to lose precision in.
  */
 @Injectable()
 export class NegativeStockFlagsService {
@@ -79,7 +89,7 @@ export class NegativeStockFlagsService {
         storageLocationId: params.storageLocationId,
         itemId: params.itemId,
         stockLedgerId: params.stockLedgerId,
-        stockLedgerCreatedAt: params.stockLedgerCreatedAt,
+        stockLedgerCreatedAt: sql`(select ${schema.stockLedger.createdAt} from ${schema.stockLedger} where ${schema.stockLedger.id} = ${params.stockLedgerId})`,
         quantityAfter: params.quantityAfter,
       })
       .returning();

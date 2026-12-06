@@ -20,6 +20,7 @@ import { DeviceAuthGuard } from "./device-auth.guard.js";
 import { DeviceService } from "./device.service.js";
 import { DiscountLimitsController, DiscountReasonCodesController, OrderDiscountController, OrderItemDiscountController } from "./discounts.controller.js";
 import { DiscountsService } from "./discounts.service.js";
+import { InventoryBatchesService } from "./inventory-batches.service.js";
 import { InvoiceListController, InvoicesController } from "./invoices.controller.js";
 import { InvoicesService } from "./invoices.service.js";
 import { KitchenTicketsController } from "./kitchen-tickets.controller.js";
@@ -155,6 +156,7 @@ export class OrdersModule {
         StockLevelsService,
         NegativeStockFlagsService,
         StockLedgerService,
+        InventoryBatchesService,
       ],
       exports: [OrdersService, DeliveryRidersService, DeliveryDetailsService, OrderItemsService, InvoicesService, PaymentsService, DiscountsService, VoidsService, RefundsService, CreditCustomersService, CustomersService, LoyaltyService, ShiftsService, CashMovementsService, ShiftReportsService, BusinessDaysService, ReceiptSettingsService],
     };

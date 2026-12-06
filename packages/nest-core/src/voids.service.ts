@@ -3,10 +3,11 @@ import { and, eq } from "drizzle-orm";
 import { schema, withTenant, type Database } from "@mezbaan/db";
 import { AuditLogService } from "./audit-log.service.js";
 import { DATABASE } from "./db.module.js";
+import { InventoryBatchesService } from "./inventory-batches.service.js";
 import { ManagerPinService } from "./manager-pin.service.js";
 import { RecipesService } from "./recipes.service.js";
 import { StockLedgerService } from "./stock-ledger.service.js";
-import { expandLineIngredients, findDefaultSaleDeductionLocation } from "./stock-deduction-shared.js";
+import { consumeStockWithFefo, expandLineIngredients, findDefaultSaleDeductionLocation } from "./stock-deduction-shared.js";
 
 export type VoidStockDisposition = "return_to_stock" | "wastage";
 
@@ -98,6 +99,7 @@ export class VoidsService {
     private readonly managerPinService: ManagerPinService,
     private readonly recipesService: RecipesService,
     private readonly stockLedgerService: StockLedgerService,
+    private readonly inventoryBatchesService: InventoryBatchesService,
   ) {}
 
   async listReasonCodes(restaurantId: string): Promise<VoidReasonCodeRecord[]> {
@@ -211,13 +213,15 @@ export class VoidsService {
 
     for (const [itemId, quantity] of required) {
       if (quantity === 0) continue;
-      await this.stockLedgerService.recordMovementInTx(tx, {
+      // P4-11: a tracksExpiry ingredient comes off its own tracked batches
+      // in FEFO order instead of a plain unbatched decrease.
+      await consumeStockWithFefo(tx, this.stockLedgerService, this.inventoryBatchesService, {
         restaurantId,
         actorUserId,
         storageLocationId: defaultLocation.id,
         itemId,
+        quantity,
         movementType: "wastage",
-        quantityDelta: -quantity,
         note: `void: ${voidReasonCode}`,
       });
     }

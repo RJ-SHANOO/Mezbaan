@@ -3,7 +3,9 @@ import { add, convertQuantity, money, requiredRawQuantity, scaleMoneyByQuantity,
 import { eq, and, inArray, or } from "drizzle-orm";
 import { schema, type Database } from "@mezbaan/db";
 import { convertItemQuantityToBaseUnit } from "./item-quantity-conversion.js";
+import type { InventoryBatchesService } from "./inventory-batches.service.js";
 import type { RecipesService } from "./recipes.service.js";
+import type { MovementType, StockLedgerService, StockMovementRecord } from "./stock-ledger.service.js";
 import type { StockLevelsService } from "./stock-levels.service.js";
 
 export interface SoldLineModifier {
@@ -274,4 +276,116 @@ export async function findDefaultSaleDeductionLocation(tx: Database, branchId: s
     .from(schema.storageLocations)
     .where(and(eq(schema.storageLocations.branchId, branchId), eq(schema.storageLocations.isSaleDeductionDefault, true)));
   return rows[0] ?? null;
+}
+
+export interface ConsumeStockWithFefoParams {
+  restaurantId: string;
+  actorUserId: string;
+  storageLocationId: string;
+  itemId: string;
+  /** A positive magnitude to consume — same convention every other
+   * decrease-shaped caller in this file already follows; this function
+   * negates it onto whichever stock_ledger row(s) it writes. */
+  quantity: number;
+  movementType: MovementType;
+  productionBatchId?: string;
+  invoiceId?: string;
+  note?: string;
+}
+
+/**
+ * P4-11 (closing the documented gap in inventory-batches.service.ts's own
+ * docs): the one real consumption primitive every decrease-shaped caller
+ * — SalesStockDeductionService (P3-17), ProductionService (P3-16) and
+ * VoidsService's wastage disposition (P3-18) — should go through instead
+ * of calling `StockLedgerService.recordMovementInTx` directly, so a
+ * `tracksExpiry` item's stock actually comes off its own tracked batches
+ * in FEFO order rather than landing as a plain unbatched decrease.
+ *
+ * An item that doesn't track expiry (the common case) is unaffected: one
+ * ordinary `recordMovementInTx` call, no batch lookup, same shape as
+ * before this existed. A `tracksExpiry` item instead asks
+ * `InventoryBatchesService.suggestFefoConsumptionInTx` for the earliest-
+ * expiry allocation across however many batches it takes to cover the
+ * quantity, then writes one `recordMovementInTx` call per allocation,
+ * each stamped with that allocation's own `batchId` (which is what
+ * actually decrements that batch's `remainingQuantity` — see
+ * `recordMovementInTx`'s own docs). Any shortfall past what tracked
+ * batches can cover is still recorded, just without a `batchId` — rule 12
+ * says never block a movement for this, and `recordMovementInTx`'s own
+ * negative-stock flag already covers flagging it for review.
+ *
+ * All within the caller's own already-open `tx`, so a multi-batch
+ * consumption (several ledger rows) commits as one atomic unit with
+ * whatever else the caller is doing in the same transaction.
+ */
+export async function consumeStockWithFefo(
+  tx: Database,
+  stockLedgerService: StockLedgerService,
+  inventoryBatchesService: InventoryBatchesService,
+  params: ConsumeStockWithFefoParams,
+): Promise<StockMovementRecord[]> {
+  const itemRows = await tx.select({ tracksExpiry: schema.inventoryItems.tracksExpiry }).from(schema.inventoryItems).where(eq(schema.inventoryItems.id, params.itemId));
+  const tracksExpiry = itemRows[0]?.tracksExpiry ?? false;
+
+  if (!tracksExpiry) {
+    const movement = await stockLedgerService.recordMovementInTx(tx, {
+      restaurantId: params.restaurantId,
+      actorUserId: params.actorUserId,
+      storageLocationId: params.storageLocationId,
+      itemId: params.itemId,
+      movementType: params.movementType,
+      quantityDelta: -params.quantity,
+      productionBatchId: params.productionBatchId,
+      invoiceId: params.invoiceId,
+      note: params.note,
+    });
+    return [movement];
+  }
+
+  const suggestion = await inventoryBatchesService.suggestFefoConsumptionInTx(tx, {
+    restaurantId: params.restaurantId,
+    storageLocationId: params.storageLocationId,
+    itemId: params.itemId,
+    quantityNeeded: params.quantity,
+  });
+
+  const movements: StockMovementRecord[] = [];
+  for (const allocation of suggestion.allocations) {
+    if (allocation.quantity === 0) continue;
+    movements.push(
+      await stockLedgerService.recordMovementInTx(tx, {
+        restaurantId: params.restaurantId,
+        actorUserId: params.actorUserId,
+        storageLocationId: params.storageLocationId,
+        itemId: params.itemId,
+        movementType: params.movementType,
+        quantityDelta: -allocation.quantity,
+        batchId: allocation.batchId,
+        productionBatchId: params.productionBatchId,
+        invoiceId: params.invoiceId,
+        note: params.note,
+      }),
+    );
+  }
+
+  // Past what tracked batches can actually cover — still recorded (rule
+  // 12), just with no batchId, same as an item that was never batch-received at all.
+  if (suggestion.shortfall > 0) {
+    movements.push(
+      await stockLedgerService.recordMovementInTx(tx, {
+        restaurantId: params.restaurantId,
+        actorUserId: params.actorUserId,
+        storageLocationId: params.storageLocationId,
+        itemId: params.itemId,
+        movementType: params.movementType,
+        quantityDelta: -suggestion.shortfall,
+        productionBatchId: params.productionBatchId,
+        invoiceId: params.invoiceId,
+        note: params.note,
+      }),
+    );
+  }
+
+  return movements;
 }

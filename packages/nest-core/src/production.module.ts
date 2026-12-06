@@ -1,5 +1,6 @@
 import { Module, type DynamicModule } from "@nestjs/common";
 import { AuditLogService } from "./audit-log.service.js";
+import { InventoryBatchesService } from "./inventory-batches.service.js";
 import { NegativeStockFlagsService } from "./negative-stock-flags.service.js";
 import { ProductionController } from "./production.controller.js";
 import { ProductionService } from "./production.service.js";
@@ -22,7 +23,7 @@ export class ProductionModule {
     return {
       module: ProductionModule,
       controllers: [ProductionController],
-      providers: [ProductionService, RecipesService, StockLedgerService, StockLevelsService, NegativeStockFlagsService, AuditLogService],
+      providers: [ProductionService, RecipesService, StockLedgerService, StockLevelsService, NegativeStockFlagsService, AuditLogService, InventoryBatchesService],
       exports: [ProductionService],
     };
   }
