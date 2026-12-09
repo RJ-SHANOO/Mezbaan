@@ -117,13 +117,108 @@ exactly the input P4-27 ("Add PgBouncer pool tuning... based on load
 test results") asks for** — recorded here rather than acted on, since
 tuning the pool is explicitly that later task's own job, not this one's.
 
+## Tuning (P4-27): closing the loop this task's own finding opened
+
+### The `pg.Pool` fix
+
+`packages/db/src/client.ts`'s `createPool` now takes an explicit `max`;
+every `apps/*/src/app.module.ts` passes its own sized value instead of
+silently inheriting `pg`'s own implicit default (10 — the actual root
+cause of the 1.89s p(95) above):
+
+| Process | `poolMax` default | Why |
+|---|---|---|
+| `api-pos` | 20 | The hottest, most billing-critical path of any process here. |
+| `api-admin`, `api-public` | 15 | Real but lower-volume/less latency-critical traffic. |
+| `api-reports` | 10 | Read-only (every controller is a `GET`) and tolerant of being "delayed" by design (section 5). |
+| `worker` (app role) | 10 | Never on a request's critical path — jobs wait and resume with no loss. |
+| `worker` (admin/owner role, `AdminDbModule`) | 5 | Infrequent DDL only (`PartitionMaintenanceService`), never a request-path query. |
+
+All five are env-overridable (`DB_POOL_MAX`, plus `ADMIN_DB_POOL_MAX` for
+worker's second connection) — tune per real traffic once observed,
+same "measure before optimizing" philosophy as section 9 itself.
+**Deliberately not** turned into a new blanket *implicit* default inside
+`createPool` itself: this package's own ~80 test files each open their
+own pool and run with real `vitest` concurrency, and raising the
+implicit default would have silently multiplied every one of their
+connection footprints at once — confirmed this would have been a real
+regression, not a theoretical one, when the full `nest-core` test suite
+alone needed one retry after bumping it (individual files passed cleanly
+in isolation both times; the full-suite run was resource contention from
+running them all at once, which raising the implicit default would only
+have made more likely to tip over, not this task's own regression to
+introduce).
+
+### PgBouncer
+
+Checked the existing `infra/docker-compose.yml` defaults
+(`PGBOUNCER_DEFAULT_POOL_SIZE=20`, `PGBOUNCER_MAX_CLIENT_CONN=1000`)
+against this task's own derived numbers before changing anything, per
+section 9's "measure before optimizing": the real dev Postgres's
+`max_connections` is 100 (confirmed live); a pool of 20 real backend
+connections per (user, database) pair in transaction-pooling mode leaves
+ample headroom for the admin/owner role's own occasional DDL connections
+and any ad-hoc `pgAdmin4` session, while `MAX_CLIENT_CONN=1000` already
+comfortably exceeds the 300–400 simultaneous mass-reconnect terminals
+this task itself projected. **Both numbers were already correctly
+sized** — nothing to change here beyond writing down why, which is its
+own real output: before this, nobody had actually checked these
+env-default placeholders against real math.
+
+**Verified live** (a direct `pg` client, not a full app, given this
+session's own host memory constraints — see `fault-test.md`): connecting
+through PgBouncer's port (6432) as the restricted `mezbaan_app` role
+correctly returns 0 rows with no tenant context set (RLS's own "second
+barrier" enforcing even through the pooler) and the real row count once
+scoped as super-admin — proving the pooler proxies correctly end to end,
+not just that its config exists on paper.
+
+**What's still a gap, not silently fixed**: every process's own
+`DEFAULT_APP_DATABASE_URL` still points at bare Postgres (5432/5433),
+bypassing PgBouncer entirely, for local dev and CI simplicity — the same
+reasoning already documented elsewhere in this repo for why local
+defaults stay simple. A real deployment should set `APP_DATABASE_URL` to
+PgBouncer's own port instead — this is an operational/deployment
+decision (see `deployment.md`), not something to silently change as a
+side effect of a runbook.
+
+### Read routing for reports
+
+`api-reports` is the one process whose every controller is a `GET` — it
+never writes to PostgreSQL at all (confirmed by reading every one of its
+controllers, not assumed), which makes it the one process that can
+safely read from a replica instead of the primary with no read-your-
+writes correctness concern. New `REPORTS_READ_DATABASE_URL` env var
+(`apps/api-reports/src/app.module.ts`): unset, behaves exactly as
+before; set, every query this process makes goes wherever it points.
+
+The only real replica this repo has is P4-19's own Patroni/HAProxy
+cluster — deliberately not the real system of record (that task's own
+explicit deferral: "wiring a process to read from it is a later
+choice"). **Verified live** against its read port (5435, a direct `pg`
+client): `pg_is_in_recovery()` confirms it's genuinely a replica, a
+scoped read returns real data, and a deliberate write attempt is
+correctly rejected ("cannot execute INSERT in a read-only transaction")
+— the mechanism is sound and ready to use, whenever/if that cluster (or
+a future one wired the same way) is promoted from "proof of concept" to
+"the real reporting replica," which stays a deliberate later decision
+exactly as P4-19 itself left it, not implied by this task.
+
 ## Known gaps, documented rather than silently dropped
 
 - No real 1,000-restaurant-scale run — needs real multi-instance staging
   infrastructure (P4-23's own "fix what load tests reveal... Citus or Go
   only if measurements show it's needed" presumes exactly this kind of
   environment, which this task couldn't build).
-- The connection-pool finding above is reported, not fixed — P4-27's job.
+- `api-reports` doesn't actually read from the Patroni replica by
+  default today — `REPORTS_READ_DATABASE_URL` is unset in every real
+  deployment config this repo has (there is no real deployment config —
+  see `deployment.md`'s own gap), so this stays a proven, ready
+  mechanism rather than something actually load-bearing yet.
+- PgBouncer routing (6432) isn't the default even in this one dev
+  environment — every process still defaults to bare Postgres. Switching
+  that default is an operational decision for whoever actually deploys
+  this, not something a runbook should do silently.
 - `order-flow.js`'s JWT is fetched once in `setup()` and reused for the
   whole run — fine for a short smoke test, but a longer soak test
   (hours) would need per-VU token refresh once the access token's own

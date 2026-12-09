@@ -1,5 +1,5 @@
 import { Logger, Module, type DynamicModule } from "@nestjs/common";
-import { Kafka, type Producer } from "kafkajs";
+import { Kafka, type Producer, type SASLOptions } from "kafkajs";
 
 export const KAFKA_PRODUCER = Symbol("KAFKA_PRODUCER");
 /** P4-17: the raw client, for anything that needs its own consumer/admin
@@ -26,6 +26,10 @@ export interface KafkaModuleOptions {
    * keyed. */
   topics: readonly string[];
   partitionsPerTopic?: number;
+  /** Unset in dev (the broker has no SASL enabled there). A production
+   * broker with SASL/SCRAM turned on rejects every connection without
+   * this — kafkajs has no implicit fallback. */
+  sasl?: SASLOptions;
 }
 
 const CONNECTION_TIMEOUT_MS = 5_000;
@@ -88,6 +92,7 @@ export class KafkaModule {
       brokers: options.brokers,
       connectionTimeout: CONNECTION_TIMEOUT_MS,
       requestTimeout: REQUEST_TIMEOUT_MS,
+      sasl: options.sasl,
     });
 
     const producer = kafka.producer({ allowAutoTopicCreation: false });

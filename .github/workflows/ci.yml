@@ -291,3 +291,104 @@ jobs:
 
       - name: Every device-authenticated endpoint (api-pos)
         run: pnpm --filter @mezbaan/api-pos run test:tenant-isolation
+
+  perf:
+    name: Critical-path performance (k6)
+    runs-on: ubuntu-latest
+    # Split out from `ci` for the same reason tenant-isolation is (P1-16) --
+    # a latency regression on a critical path shouldn't be hideable behind
+    # some unrelated unit test also happening to pass; mark this check
+    # required in branch protection separately once it's been watched for a
+    # few real runs (same manual step the tenant-isolation split already
+    # documents, not something this workflow file itself can configure).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mezbaan
+          POSTGRES_PASSWORD: mezbaan_dev_password
+          POSTGRES_DB: mezbaan
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mezbaan -d mezbaan"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://mezbaan:mezbaan_dev_password@localhost:5432/mezbaan
+      APP_DATABASE_URL: postgres://mezbaan_app:mezbaan_app_dev_password@localhost:5432/mezbaan
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache turbo
+        uses: actions/cache@v5
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-
+
+      - name: Build
+        run: pnpm build
+
+      - name: Apply database migrations
+        run: node packages/db/dist/migrate.js
+
+      - name: Seed roles and permissions
+        run: node packages/db/dist/seed-cli.js
+
+      # Throwaway restaurant/branch/cashier/product/price/device -- same
+      # script P4-24's fault-injection harness uses (infra/k6/seed-minimal-fixture.mjs),
+      # defaulting to writing infra/k6/fixture.json next to itself, exactly
+      # where critical-path-perf.js's own `open("./fixture.json")` expects it.
+      - name: Seed perf-test fixture
+        run: node infra/k6/seed-minimal-fixture.mjs
+        env:
+          FIXTURE_LABEL: "P4-26 Perf CI"
+
+      - name: Start api-pos
+        run: |
+          node apps/api-pos/dist/main.js &
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:3001/health >/dev/null; then
+              echo "api-pos healthy"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "api-pos never became healthy" >&2
+          exit 1
+        env:
+          PORT: 3001
+
+      # CLAUDE.md section 9's own agreed limits -- see critical-path-perf.js's
+      # own header comment for exactly which targets this can and can't cover,
+      # and why. k6 itself exits non-zero on a threshold breach, which is what
+      # actually fails this job/the build on a significant regression.
+      - name: Run critical-path performance thresholds
+        run: >-
+          docker run --rm --network host
+          -v "${{ github.workspace }}/infra/k6:/scripts"
+          grafana/k6 run --env API_BASE_URL=http://localhost:3001 /scripts/critical-path-perf.js

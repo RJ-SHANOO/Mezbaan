@@ -55,10 +55,15 @@ const DEFAULT_S3_BUCKET = "mezbaan-local";
 const DEFAULT_S3_ACCESS_KEY_ID = "GKf72f4a98ea11b3a20ece3475";
 const DEFAULT_S3_SECRET_ACCESS_KEY = "e64b2bc9bd42da7e9d1f585cf1b7364468ef0f30810c08b5b03b05a2cf41a09d";
 const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`;
+// P4-27: admin/catalog/platform-billing traffic is real but lower-volume
+// and less latency-critical than api-pos's own sell path — see
+// docs/runbooks/load-test.md's tuning section for the reasoning behind
+// each process's own default.
+const DEFAULT_DB_POOL_MAX = 15;
 
 @Module({
   imports: [
-    DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL }),
+    DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL, poolMax: process.env.DB_POOL_MAX ? Number(process.env.DB_POOL_MAX) : DEFAULT_DB_POOL_MAX }),
     // P2-43: PriceListsService.publish invalidates MenuSnapshotCacheService (CatalogModule) on this.
     RedisModule.forRoot({ url: process.env.REDIS_URL ?? DEFAULT_REDIS_URL }),
     // P2-44: backs ImageUploadService below — resized/WebP images for

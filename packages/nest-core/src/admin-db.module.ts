@@ -5,6 +5,10 @@ export const ADMIN_DATABASE = Symbol("ADMIN_DATABASE");
 
 export interface AdminDbModuleOptions {
   connectionString: string;
+  /** P4-27: small by design -- this connection is only ever used for
+   * infrequent DDL (PartitionMaintenanceService), never a request-path
+   * query, so it doesn't need the same capacity as the app-role pool. */
+  poolMax?: number;
 }
 
 /**
@@ -22,7 +26,7 @@ export interface AdminDbModuleOptions {
 @Module({})
 export class AdminDbModule {
   static forRoot(options: AdminDbModuleOptions): DynamicModule {
-    const pool = createPool(options.connectionString);
+    const pool = createPool(options.connectionString, { max: options.poolMax ?? 5 });
     const db: Database = createDb(pool);
     return {
       module: AdminDbModule,

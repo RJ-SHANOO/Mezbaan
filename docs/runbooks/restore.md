@@ -107,6 +107,74 @@ target time:
 7. Tore down the disposable container and volume; dropped the two
    scratch tables the drill created on the live database.
 
+## Restoring the live database during a real incident (P4-25)
+
+Everything above proves the mechanism works — it restores into a brand
+new, disposable container and volume, deliberately never touching the
+live `postgres` service. That's the right way to *drill* this safely,
+but an actual incident (the live database is corrupted, or a bad write
+needs undoing at the storage level rather than a compensating row) needs
+to end with the *real* service running on the restored data, not a
+side-by-side copy. This section is that procedure — written, not
+re-drilled against the live service here, since doing that destructively
+as part of writing a runbook would be exactly the kind of irreversible
+action section "Executing actions with care" warns against taking
+without a real incident actually in progress.
+
+1. **Stop writes first.** Every `api-*`/`worker` process talks to
+   `postgres` directly — stop them (same health-check-aware shutdown as
+   `deployment.md`, just without waiting for a new build afterward).
+   Branches fall back to offline selling automatically (rule 14) for the
+   duration; this is expected, not a second incident.
+2. **Preserve the damaged volume — don't delete it.** Rename it aside
+   (`docker volume create postgres_data_damaged_<timestamp>` isn't a
+   rename; actually use `docker run --rm -v postgres_data:/from -v
+   postgres_data_damaged_<timestamp>:/to alpine cp -a /from/. /to/` to
+   copy it, or simpler: stop `postgres`, then `docker volume` has no
+   rename, so keep the original container/volume stopped-but-present
+   under its current name and bring the restored data up as a
+   *replacement* `postgres` service pointed at a *new* volume instead of
+   reusing the name immediately). The goal is the same as the git-safety
+   protocol's own spirit: never destroy the evidence of what went wrong
+   until you're certain you don't need it for forensics.
+3. **Run the restore**, same script and mechanics as the drill above,
+   but target a volume name you intend to actually put into service
+   rather than `<target_name>-data`'s disposable default — e.g.
+   `infra/scripts/pg-restore.sh <base_backup_name> "<recovery_target_time>" postgres-restored`.
+4. **Verify before cutting over**: connect to the restored instance
+   directly (its own port, same as the drill), confirm the data looks
+   right for the chosen target time, and specifically check whatever
+   triggered the incident is actually gone/fixed in the restored copy.
+   Do not skip this step under time pressure — cutting over to a restore
+   that doesn't actually fix the problem just means doing this twice.
+5. **Cut over**: update `infra/docker-compose.yml`'s `postgres` service
+   (or whichever process actually owns the real deployment once one
+   exists — see `deployment.md`'s own gap) to point at the restored
+   volume instead of the damaged one, or simpler on a single-host setup
+   like this one: stop the damaged `postgres` container, rename the
+   restored container to take over the `postgres` service's name/ports,
+   and restart.
+6. **Restart app processes** one at a time, health-check gated, same as
+   a normal deploy (`deployment.md`).
+7. **Reconcile what happened between the restore point and now.** Any
+   sale, payment, or stock movement that happened *after* the restore
+   target but before the restore completed is gone from this database —
+   but may still exist on an offline terminal that hasn't synced it yet
+   (rule 11: "financial events merge by appending"). Once terminals
+   reconnect and sync, those operations replay forward via the normal
+   sync path (P1-26) rather than needing manual re-entry — this is
+   exactly the scenario the operation log's idempotency (rule 9) exists
+   for. Terminals that already synced those operations *before* the
+   incident, and whose data is now missing from the restored database,
+   are the real gap: there is no mechanism today to detect "a terminal
+   thinks this synced, but the restored database doesn't have it" and
+   re-request it — this is a genuine, documented limitation of restoring
+   backward in time on a system where terminals keep their own
+   already-synced state. In practice this means: after any real
+   in-place restore, cross-check recent terminal activity logs against
+   what landed in the restored database, not just trust the restore and
+   move on.
+
 ## Known gaps, documented rather than silently dropped
 
 - No scheduled base-backup job — this is a manual runbook today, not an
@@ -117,8 +185,15 @@ target time:
   grow without bound today. A real deployment needs a pruning policy
   (keep N days of WAL beyond the oldest base backup still needed, keep M
   base backups) once a real retention requirement exists.
-- This drill restores into a disposable container, not back onto the
-  live `postgres` service — restoring *in place* (actually replacing a
-  damaged live database) is the next real step once this is promoted
-  from "proven mechanism" to "the actual incident procedure", and belongs
-  with P4-25's own runbook-writing task.
+- The in-place procedure above (P4-25) is **written, not drilled** —
+  doing a real cutover against this repo's own live `postgres` service
+  just to prove the runbook would itself be the kind of destructive,
+  hard-to-reverse action this project's safety rules exist to avoid
+  taking without an actual incident. It reuses the already-drilled
+  mechanism above, so the restore step itself is proven; only the
+  cutover/reconcile steps are new and unverified in practice.
+- No mechanism exists to detect a terminal whose already-synced
+  operations are missing from a restored (backward-in-time) database —
+  see the in-place procedure's step 7. Closing this would need the
+  sync protocol itself to support a terminal re-asserting operations the
+  server claims never arrived, which is new design work, not a runbook.

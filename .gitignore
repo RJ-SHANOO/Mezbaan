@@ -15,3 +15,8 @@ coverage
 # tokens and a PIN for whatever restaurant it just seeded, not something
 # to commit (regenerate it locally with pnpm --filter @mezbaan/k6-fixtures seed).
 infra/k6/fixture.json
+
+# P4-24: same reasoning -- generated fixtures (real device tokens/PINs) and
+# run logs from infra/fault-test/run.mjs, regenerate locally rather than commit.
+infra/fault-test/fixture-*.json
+infra/fault-test/*.log

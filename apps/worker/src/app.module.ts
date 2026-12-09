@@ -50,6 +50,12 @@ const DEFAULT_APP_DATABASE_URL = "postgres://mezbaan_app:mezbaan_app_dev_passwor
 // Same owner role migrate.ts itself connects as — creating/dropping a
 // partition is DDL, which the app role was deliberately never granted.
 const DEFAULT_ADMIN_DATABASE_URL = "postgres://mezbaan:mezbaan_dev_password@localhost:5432/mezbaan";
+// P4-27: not on any request's critical path (section 5: "worker fails →
+// jobs wait in queue and resume with no loss") — see
+// docs/runbooks/load-test.md's tuning section for the reasoning behind
+// each process's own default.
+const DEFAULT_DB_POOL_MAX = 10;
+const DEFAULT_ADMIN_DB_POOL_MAX = 5;
 // P4-20: the owner's own choice, enforced going forward (nothing from this
 // pilot's short history is old enough to actually be dropped by it yet).
 const AUDIT_LOG_RETENTION_MONTHS = 84;
@@ -128,8 +134,8 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
 // creating/dropping a partition is DDL the app role was never granted.
 @Module({
   imports: [
-    DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL }),
-    AdminDbModule.forRoot({ connectionString: process.env.DATABASE_URL ?? DEFAULT_ADMIN_DATABASE_URL }),
+    DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL, poolMax: process.env.DB_POOL_MAX ? Number(process.env.DB_POOL_MAX) : DEFAULT_DB_POOL_MAX }),
+    AdminDbModule.forRoot({ connectionString: process.env.DATABASE_URL ?? DEFAULT_ADMIN_DATABASE_URL, poolMax: process.env.ADMIN_DB_POOL_MAX ? Number(process.env.ADMIN_DB_POOL_MAX) : DEFAULT_ADMIN_DB_POOL_MAX }),
     PartitionMaintenanceModule.forRoot({
       autoStart: true,
       tables: [{ tableName: "stock_ledger" }, { tableName: "audit_logs", retentionMonths: AUDIT_LOG_RETENTION_MONTHS }],
@@ -139,6 +145,13 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
       brokers: (process.env.KAFKA_BROKERS ?? DEFAULT_KAFKA_BROKERS).split(","),
       clientId: "mezbaan-worker",
       topics: OUTBOX_RELAY_TOPICS,
+      // Unset today in every environment, including infra/oracle-vps's
+      // production Redpanda — its README documents a real, found SASL
+      // compatibility issue in that broker version that blocked turning
+      // this on. Wired up and ready for whenever that gets resolved.
+      sasl: process.env.KAFKA_SASL_PASSWORD
+        ? { mechanism: "scram-sha-256", username: process.env.KAFKA_SASL_USERNAME ?? "admin", password: process.env.KAFKA_SASL_PASSWORD }
+        : undefined,
     }),
     OutboxRelayModule.forRoot({ autoStart: true }),
     KafkaConsumerModule.forRoot({ groupId: KAFKA_INGEST_GROUP_ID, topics: OUTBOX_RELAY_TOPICS, fromBeginning: true }),

@@ -5,8 +5,30 @@ import * as schema from "./schema/index.js";
 
 export type Database = NodePgDatabase<typeof schema>;
 
-export function createPool(connectionString: string): Pool {
-  return new Pool({ connectionString });
+// P4-27: `pg.Pool`'s own implicit default (10, unset) was the real cause
+// behind P4-22's mass-reconnect-sync finding (http_req_duration p(95) =
+// 1.89s, ~17x the normal-traffic figure) -- 30 simultaneous device-
+// authenticated requests queuing hard against a pool sized for nobody in
+// particular. Each app process now passes its own explicit, sized `max`
+// via DbModule/AdminDbModule's own `poolMax` option (see each
+// apps/*/src/app.module.ts and docs/runbooks/load-test.md's tuning
+// section) instead of leaving it implicit.
+//
+// Deliberately NOT changed into a blanket higher default here: `pg`'s own
+// implicit 10 stays the fallback for any caller that doesn't pass `max`
+// explicitly -- that's every one of this package's own ~80 test files,
+// each opening its own pool, often running with real vitest concurrency.
+// Raising the *implicit* default would silently multiply every test
+// file's own connection footprint at once, risking exhausting Postgres's
+// own `max_connections` (100 by default, confirmed against the real dev
+// database) under CI's parallelism rather than the single, deliberate
+// per-process tuning this task actually asks for.
+export interface CreatePoolOptions {
+  max?: number;
+}
+
+export function createPool(connectionString: string, options?: CreatePoolOptions): Pool {
+  return new Pool({ connectionString, max: options?.max });
 }
 
 export function createDb(pool: Pool): Database {

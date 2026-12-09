@@ -42,6 +42,9 @@ const DEFAULT_S3_BUCKET = "mezbaan-local";
 const DEFAULT_S3_ACCESS_KEY_ID = "GKf72f4a98ea11b3a20ece3475";
 const DEFAULT_S3_SECRET_ACCESS_KEY = "e64b2bc9bd42da7e9d1f585cf1b7364468ef0f30810c08b5b03b05a2cf41a09d";
 const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`;
+// P4-27: sized smaller than api-pos's own default (20) -- see
+// docs/runbooks/load-test.md's tuning section.
+const DEFAULT_DB_POOL_MAX = 10;
 
 /** P2-40/P2-26: api-reports' first real features — basic pilot reports and
  * the reconciliation review queue. A dedicated, separately deployable
@@ -66,10 +69,27 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
  * P4-18: ClickHouseModule/SalesFactsService — this process only ever
  * reads from ClickHouse (SalesReportsService.getSalesByProduct/
  * getSalesByCategory); apps/worker is the only writer, via
- * KafkaIngestHandlerProvider. */
+ * KafkaIngestHandlerProvider.
+ *
+ * P4-27: every controller this process exposes is a GET (reports,
+ * reconciliation-flags) — it never writes to PostgreSQL at all, which
+ * makes it the one process that can safely read from a replica instead
+ * of the primary without a read-your-writes correctness concern
+ * (section 9: "never weaken... financial accuracy" — reading a few
+ * seconds stale for a report is not that). `REPORTS_READ_DATABASE_URL`
+ * is this task's actual "read routing" knob: unset, it behaves exactly
+ * as before (reads the primary via `APP_DATABASE_URL`); set, every query
+ * this process makes goes wherever it points instead. The only real
+ * replica this repo has today is P4-19's own Patroni/HAProxy cluster
+ * (its read port, not yet the real system of record — see that task's
+ * own deliberate "wiring a process to read from it is a later choice"
+ * deferral, which this is). */
 @Module({
   imports: [
-    DbModule.forRoot({ connectionString: process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL }),
+    DbModule.forRoot({
+      connectionString: process.env.REPORTS_READ_DATABASE_URL ?? process.env.APP_DATABASE_URL ?? DEFAULT_APP_DATABASE_URL,
+      poolMax: process.env.DB_POOL_MAX ? Number(process.env.DB_POOL_MAX) : DEFAULT_DB_POOL_MAX,
+    }),
     ReportsQueueModule.forRoot({
       redisUrl: process.env.REDIS_URL ?? DEFAULT_REDIS_URL,
       concurrency: process.env.REPORTS_QUEUE_CONCURRENCY ? Number(process.env.REPORTS_QUEUE_CONCURRENCY) : DEFAULT_REPORTS_QUEUE_CONCURRENCY,
