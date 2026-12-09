@@ -36,3 +36,13 @@ export function matchPublicSitePath(path: string): string | null {
   const match = /^\/r\/([^/]+)\/?$/.exec(path);
   return match ? decodeURIComponent(match[1]!) : null;
 }
+
+/**
+ * P4-01/P4-02: the customer's own entry point after scanning a table's QR
+ * code — `/order/<qrToken>`, the same "just enough to pull one param back
+ * out" shape as matchPublicSitePath above, not a general param matcher.
+ */
+export function matchQrOrderPath(path: string): string | null {
+  const match = /^\/order\/([^/]+)\/?$/.exec(path);
+  return match ? decodeURIComponent(match[1]!) : null;
+}

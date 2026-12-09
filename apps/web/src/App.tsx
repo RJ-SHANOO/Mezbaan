@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, type ReactElement } from "react";
 import { useAuthStore } from "./lib/auth-store.js";
-import { matchPublicSitePath, navigate, useRoute } from "./lib/router.js";
+import { matchPublicSitePath, matchQrOrderPath, navigate, useRoute } from "./lib/router.js";
 
 /**
  * P2-42: each screen is its own chunk, loaded only when its own path is
@@ -14,11 +14,24 @@ import { matchPublicSitePath, navigate, useRoute } from "./lib/router.js";
  * export, not a default one — `React.lazy` only accepts the latter.
  */
 const LoginPage = lazy(() => import("./pages/LoginPage.js").then((m) => ({ default: m.LoginPage })));
+const DashboardPage = lazy(() => import("./pages/DashboardPage.js").then((m) => ({ default: m.DashboardPage })));
+const MenuCatalogPage = lazy(() => import("./pages/MenuCatalogPage.js").then((m) => ({ default: m.MenuCatalogPage })));
+const KitchenMonitorPage = lazy(() => import("./pages/KitchenMonitorPage.js").then((m) => ({ default: m.KitchenMonitorPage })));
+const InventoryCatalogPage = lazy(() => import("./pages/InventoryCatalogPage.js").then((m) => ({ default: m.InventoryCatalogPage })));
+const StockPage = lazy(() => import("./pages/StockPage.js").then((m) => ({ default: m.StockPage })));
+const PurchasingPage = lazy(() => import("./pages/PurchasingPage.js").then((m) => ({ default: m.PurchasingPage })));
+const StockControlPage = lazy(() => import("./pages/StockControlPage.js").then((m) => ({ default: m.StockControlPage })));
+const ProductionPage = lazy(() => import("./pages/ProductionPage.js").then((m) => ({ default: m.ProductionPage })));
 const AcceptInvitePage = lazy(() => import("./pages/AcceptInvitePage.js").then((m) => ({ default: m.AcceptInvitePage })));
 const StaffPage = lazy(() => import("./pages/StaffPage.js").then((m) => ({ default: m.StaffPage })));
 const BranchesPage = lazy(() => import("./pages/BranchesPage.js").then((m) => ({ default: m.BranchesPage })));
+const TablesPage = lazy(() => import("./pages/TablesPage.js").then((m) => ({ default: m.TablesPage })));
+const SuppliersPage = lazy(() => import("./pages/SuppliersPage.js").then((m) => ({ default: m.SuppliersPage })));
+const OrdersPage = lazy(() => import("./pages/OrdersPage.js").then((m) => ({ default: m.OrdersPage })));
+const ExpensesPage = lazy(() => import("./pages/ExpensesPage.js").then((m) => ({ default: m.ExpensesPage })));
 const WebsiteSettingsPage = lazy(() => import("./pages/WebsiteSettingsPage.js").then((m) => ({ default: m.WebsiteSettingsPage })));
 const RestaurantSitePage = lazy(() => import("./pages/RestaurantSitePage.js").then((m) => ({ default: m.RestaurantSitePage })));
+const QrOrderPage = lazy(() => import("./pages/QrOrderPage.js").then((m) => ({ default: m.QrOrderPage })));
 
 const PUBLIC_PATHS = new Set(["/login", "/accept-invite"]);
 
@@ -36,22 +49,33 @@ export function App(): ReactElement {
   // P4-03: a restaurant's public site needs no session at all — checked
   // before the redirect guard below runs, same as every other public path.
   const publicSiteSlug = matchPublicSitePath(path);
+  // P4-01/P4-02: a customer scanning a table's QR code needs no session either —
+  // same "checked before the redirect guard" shape as the public site above.
+  const qrOrderToken = matchQrOrderPath(path);
 
   // Keeps every protected path behind a real redirect, and every known public path
   // reachable directly — the same guard any later module's screens should follow.
   useEffect(() => {
-    if (publicSiteSlug !== null) return;
+    if (publicSiteSlug !== null || qrOrderToken !== null) return;
     if (!isAuthenticated && !PUBLIC_PATHS.has(path)) {
       navigate("/login");
     } else if (isAuthenticated && path === "/login") {
-      navigate("/branches");
+      navigate("/dashboard");
     }
-  }, [isAuthenticated, path, publicSiteSlug]);
+  }, [isAuthenticated, path, publicSiteSlug, qrOrderToken]);
 
   if (publicSiteSlug !== null) {
     return (
       <Suspense fallback={<PageLoadingFallback />}>
         <RestaurantSitePage slug={publicSiteSlug} />
+      </Suspense>
+    );
+  }
+
+  if (qrOrderToken !== null) {
+    return (
+      <Suspense fallback={<PageLoadingFallback />}>
+        <QrOrderPage qrToken={qrOrderToken} />
       </Suspense>
     );
   }
@@ -66,8 +90,32 @@ export function App(): ReactElement {
         <StaffPage />
       ) : path === "/website" ? (
         <WebsiteSettingsPage />
-      ) : (
+      ) : path === "/branches" ? (
         <BranchesPage />
+      ) : path === "/tables" ? (
+        <TablesPage />
+      ) : path === "/suppliers" ? (
+        <SuppliersPage />
+      ) : path === "/orders" ? (
+        <OrdersPage />
+      ) : path === "/expenses" ? (
+        <ExpensesPage />
+      ) : path === "/menu" ? (
+        <MenuCatalogPage />
+      ) : path === "/kitchen" ? (
+        <KitchenMonitorPage />
+      ) : path === "/inventory/stock" ? (
+        <StockPage />
+      ) : path === "/inventory/purchasing" ? (
+        <PurchasingPage />
+      ) : path === "/inventory/stock-control" ? (
+        <StockControlPage />
+      ) : path === "/inventory/production" ? (
+        <ProductionPage />
+      ) : path.startsWith("/inventory") ? (
+        <InventoryCatalogPage />
+      ) : (
+        <DashboardPage />
       )}
     </Suspense>
   );

@@ -9,16 +9,25 @@ export class PublicApiError extends Error {
   }
 }
 
+interface PublicApiRequestOptions {
+  method?: "GET" | "POST";
+  body?: unknown;
+}
+
 /**
  * P4-03: a sibling to lib/api-client.ts, not a shared one — this talks to
  * api-public (the "QR ordering and public site" process, section 4),
- * never api-admin, and never sends a token: the one page that uses this
- * (RestaurantSitePage) is reachable by anyone, logged in or not.
+ * never api-admin, and never sends a token: every page that uses this
+ * (RestaurantSitePage, QrOrderPage) is reachable by anyone, logged in or not.
  */
-export async function publicApiRequest<T>(path: string): Promise<T> {
+export async function publicApiRequest<T>(path: string, options: PublicApiRequestOptions = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_PUBLIC_BASE_URL}${path}`);
+    response = await fetch(`${API_PUBLIC_BASE_URL}${path}`, {
+      method: options.method ?? "GET",
+      headers: options.body !== undefined ? { "Content-Type": "application/json" } : {},
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
   } catch {
     throw new PublicApiError(0, "Couldn't reach the server. Check your connection and try again.");
   }
