@@ -501,6 +501,8 @@ export {
   type OwnerDashboardBranchEntry,
   OwnerDashboardSchema,
   type OwnerDashboard,
+  OrderStatusSummarySchema,
+  type OrderStatusSummary,
 } from "./sales-reports.js";
 export {
   ScheduledReportTypeSchema,

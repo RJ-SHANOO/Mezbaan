@@ -38,7 +38,7 @@ async function bootstrap(): Promise<void> {
   // header, so there's no need for origin-reflecting/credentialed CORS.
   app.enableCors({
     origin: (process.env.CORS_ORIGIN ?? "http://localhost:5173").split(","),
-    methods: ["GET", "POST", "PATCH", "DELETE"],
+    methods: ["GET", "POST", "PATCH", "PUT", "DELETE"],
   });
 
   // P2-44: ImageUploadController reads multipart/form-data. The fileSize limit

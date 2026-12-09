@@ -633,6 +633,7 @@ export {
   type ProfitEstimate as ProfitEstimateRecord,
   type OwnerDashboardBranchEntry as OwnerDashboardBranchEntryRecord,
   type OwnerDashboard as OwnerDashboardRecord,
+  type OrderStatusSummary as OrderStatusSummaryRecord,
 } from "./sales-reports.service.js";
 export { SalesReportsController } from "./sales-reports.controller.js";
 export { KitchenPrepTimeReportsService, type PrepTimeReportEntry, type PrepTimeReport, type PrepTimeReportParams } from "./kitchen-prep-time-reports.service.js";

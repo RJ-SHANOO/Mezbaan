@@ -402,6 +402,9 @@ importers:
       '@mezbaan/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@mezbaan/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@tanstack/react-query':
         specifier: ^5.90.0
         version: 5.106.1(@types/react@19.3.0)(react@19.3.1)

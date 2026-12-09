@@ -219,6 +219,17 @@ export interface OwnerDashboard {
   totalTaxCollectedMinor: bigint;
 }
 
+export interface OrderStatusSummary {
+  branchId: string;
+  fromBusinessDate: string;
+  toBusinessDate: string;
+  totalCount: number;
+  pendingCount: number;
+  completedCount: number;
+  cancelledCount: number;
+  byStatus: Record<"open" | "held" | "closed" | "cancelled", number>;
+}
+
 const BRANCH_NOT_FOUND = "Branch not found";
 const ALL_METHODS: PaymentMethod[] = ["cash", "card", "bank_transfer", "wallet"];
 const FALLBACK_CURRENCY = "PKR";
@@ -577,6 +588,38 @@ export class SalesReportsService {
       }
 
       return { branchId: params.branchId, fromBusinessDate: params.fromBusinessDate, toBusinessDate: params.toBusinessDate, currency, entries: Array.from(byType.values()) };
+    });
+  }
+
+  /** Order counts by status for one branch over a `[from, to]` business-date
+   * range — "pending" (open + held, not yet billed or cancelled) and
+   * "completed" (closed) are the two headline buckets an orders screen
+   * needs; `byStatus` keeps every raw status count too. Reads `orders`
+   * directly (by `createdAt`, same as every other method here), not
+   * `invoices` — a still-open or held order has no invoice yet. */
+  async getOrderStatusSummary(params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<OrderStatusSummary> {
+    return withTenant(this.db, { restaurantId: params.restaurantId }, async (tx) => {
+      const branch = await this.requireBranch(tx, params.branchId);
+      const { start, end } = businessDateRangeToUtc(params.fromBusinessDate, params.toBusinessDate, branch.timezone);
+
+      const rows = await tx
+        .select({ status: schema.orders.status })
+        .from(schema.orders)
+        .where(and(eq(schema.orders.branchId, params.branchId), gte(schema.orders.createdAt, start), lt(schema.orders.createdAt, end)));
+
+      const byStatus: OrderStatusSummary["byStatus"] = { open: 0, held: 0, closed: 0, cancelled: 0 };
+      for (const row of rows) byStatus[row.status] += 1;
+
+      return {
+        branchId: params.branchId,
+        fromBusinessDate: params.fromBusinessDate,
+        toBusinessDate: params.toBusinessDate,
+        totalCount: rows.length,
+        pendingCount: byStatus.open + byStatus.held,
+        completedCount: byStatus.closed,
+        cancelledCount: byStatus.cancelled,
+        byStatus,
+      };
     });
   }
 

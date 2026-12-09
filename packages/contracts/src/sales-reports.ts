@@ -257,3 +257,25 @@ export const OwnerDashboardSchema = z.object({
   totalTaxCollectedMinor: MinorUnitsSchema,
 });
 export type OwnerDashboard = z.infer<typeof OwnerDashboardSchema>;
+
+/** An order is "pending" while still open or held (not yet billed or
+ * cancelled) and "completed" once closed — the same two groupings a human
+ * means by "kitne pending hain, kitne complete ho gaye" on an orders
+ * screen. `byStatus` keeps the raw per-status counts too so nothing is
+ * hidden behind the two headline buckets. */
+export const OrderStatusSummarySchema = z.object({
+  branchId: z.string().uuid(),
+  fromBusinessDate: BusinessDateSchema,
+  toBusinessDate: BusinessDateSchema,
+  totalCount: z.number().int(),
+  pendingCount: z.number().int(),
+  completedCount: z.number().int(),
+  cancelledCount: z.number().int(),
+  byStatus: z.object({
+    open: z.number().int(),
+    held: z.number().int(),
+    closed: z.number().int(),
+    cancelled: z.number().int(),
+  }),
+});
+export type OrderStatusSummary = z.infer<typeof OrderStatusSummarySchema>;

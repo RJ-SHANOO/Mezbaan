@@ -8,6 +8,7 @@ import {
   type DailySalesSummary,
   type DiscountReport,
   type HourlySalesReport,
+  type OrderStatusSummary,
   type OrderTypeSalesReport,
   type OwnerDashboard,
   type PaymentBreakdown,
@@ -155,6 +156,17 @@ export class SalesReportsController {
     const tenant = requireTenant();
     const { fromBusinessDate, toBusinessDate } = parseOrBadRequest(RestaurantDateRangeQuerySchema, query);
     return this.reportsQueueService.run(ReportJobName.SalesOwnerDashboard, { restaurantId: tenant.restaurantId, fromBusinessDate, toBusinessDate });
+  }
+
+  /** The orders screen's own summary: how many orders came in, how many are
+   * still pending (open/held) and how many are completed (closed), for one
+   * branch over a `[from, to]` business-date range. */
+  @Get("order-status-summary")
+  @RequirePermission("reports.view")
+  async getOrderStatusSummary(@Query() query: unknown): Promise<OrderStatusSummary> {
+    const tenant = requireTenant();
+    const { branchId, fromBusinessDate, toBusinessDate } = parseOrBadRequest(BranchDateRangeQuerySchema, query);
+    return this.reportsQueueService.run(ReportJobName.SalesOrderStatusSummary, { restaurantId: tenant.restaurantId, branchId, fromBusinessDate, toBusinessDate });
   }
 }
 

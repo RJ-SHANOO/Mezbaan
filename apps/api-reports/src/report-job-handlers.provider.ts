@@ -6,6 +6,7 @@ import type {
   DiscountReport,
   FoodCostVarianceReport,
   HourlySalesReport,
+  OrderStatusSummary,
   OrderTypeSalesReport,
   OwnerDashboard,
   PaymentBreakdown,
@@ -160,6 +161,13 @@ export class ReportJobHandlersProvider implements OnModuleInit {
         totalTaxCollectedMinor: dashboard.totalTaxCollectedMinor.toString(),
       };
     });
+
+    this.reportsQueueService.registerHandler(
+      ReportJobName.SalesOrderStatusSummary,
+      async (params: { restaurantId: string; branchId: string; fromBusinessDate: string; toBusinessDate: string }): Promise<OrderStatusSummary> => {
+        return this.salesReportsService.getOrderStatusSummary(params);
+      },
+    );
 
     this.reportsQueueService.registerHandler(ReportJobName.KitchenPrepTime, async (params: { restaurantId: string; branchId: string; businessDate: string }): Promise<PrepTimeReport> => {
       return this.kitchenPrepTimeReportsService.getReport(params);

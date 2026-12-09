@@ -17,6 +17,7 @@ export const ReportJobName = {
   SalesTaxReport: "sales.tax-report",
   SalesProfitEstimate: "sales.profit-estimate",
   SalesOwnerDashboard: "sales.owner-dashboard",
+  SalesOrderStatusSummary: "sales.order-status-summary",
   KitchenPrepTime: "kitchen.prep-time",
   InventoryStockOnHand: "inventory.stock-on-hand",
   InventoryStockValuation: "inventory.stock-valuation",
