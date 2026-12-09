@@ -26,7 +26,10 @@ async function bootstrap(): Promise<void> {
   initSentry({ serviceName: SERVICE_NAME, logger });
   ensureDefaultMetrics(SERVICE_NAME);
 
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter(), {
+  // qrToken route params are `<restaurantId>.<64-char hex>` (opaque-token.ts) — always
+  // 101 chars, over Fastify's default 100-char maxParamLength, so every real QR scan
+  // would 414 at the framework level before reaching QrOrderingController.
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter({ maxParamLength: 200 }), {
     logger: new PinoNestLogger({ serviceName: SERVICE_NAME }),
   });
 
