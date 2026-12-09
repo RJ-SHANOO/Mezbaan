@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { pageResponseSchema } from "./pagination.js";
+import { BooleanQueryParamSchema } from "./query-params.js";
 
 export const NegativeStockFlagSchema = z.object({
   id: z.string().uuid(),
@@ -16,7 +17,7 @@ export type NegativeStockFlag = z.infer<typeof NegativeStockFlagSchema>;
 
 export const ListNegativeStockFlagsQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
-  reviewed: z.coerce.boolean().optional(),
+  reviewed: BooleanQueryParamSchema.optional(),
   cursor: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BooleanQueryParamSchema } from "./query-params.js";
 
 const MINOR_UNITS_PATTERN = /^-?\d+$/;
 const MinorUnitsSchema = z.string().regex(MINOR_UNITS_PATTERN, "must be an integer string");
@@ -41,7 +42,7 @@ export const ListBatchesQuerySchema = z.object({
   storageLocationId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
   /** Exclude a batch that's already fully consumed (remainingQuantity <= 0) — the default for "what's actually on hand." */
-  includeExhausted: z.coerce.boolean().optional(),
+  includeExhausted: BooleanQueryParamSchema.optional(),
 });
 export type ListBatchesQuery = z.infer<typeof ListBatchesQuerySchema>;
 

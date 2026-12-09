@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CurrencyCodeSchema } from "./currency.js";
 import { pageResponseSchema } from "./pagination.js";
+import { BooleanQueryParamSchema } from "./query-params.js";
 
 const MINOR_UNITS_PATTERN = /^-?\d+$/;
 const MinorUnitsSchema = z.string().regex(MINOR_UNITS_PATTERN, "must be an integer string");
@@ -72,7 +73,7 @@ export type RecordSupplierInvoiceResult = z.infer<typeof RecordSupplierInvoiceRe
 
 export const ListSupplierInvoiceMatchFlagsQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
-  reviewed: z.coerce.boolean().optional(),
+  reviewed: BooleanQueryParamSchema.optional(),
   cursor: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });

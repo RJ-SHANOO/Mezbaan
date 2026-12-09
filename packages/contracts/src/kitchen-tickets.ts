@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { OrderTypeSchema } from "./price-lists.js";
+import { BooleanQueryParamSchema } from "./query-params.js";
 
 export const ListKitchenTicketsQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
   stationId: z.string().uuid().optional(),
   orderId: z.string().uuid().optional(),
-  includeBumped: z.coerce.boolean().optional(),
+  includeBumped: BooleanQueryParamSchema.optional(),
   /** Only tickets fired at or after this time — keeps an includeBumped=true
    * poll from scanning every ticket ever fired at a branch. */
   since: z.string().datetime().optional(),
