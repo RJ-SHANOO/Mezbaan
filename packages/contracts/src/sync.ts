@@ -91,5 +91,17 @@ export const OfflineSaleCompletedPayloadSchema = z.object({
   taxRateBasisPoints: z.number().int(),
   serviceChargeRateBasisPoints: z.number().int().nullable(),
   appliedTaxRules: z.array(OfflineSaleAppliedTaxRulePayloadSchema),
+  // P1-13: a bill-level discount the terminal already resolved (including
+  // any manager approval) before completing the sale — see
+  // offline_sales.rs's own resolve_discount. `subtotalMinor` above already
+  // reflects it (the discount was applied before tax/service charge, same
+  // order of operations as InvoicesService.generate), so these exist only
+  // to let the server set orders.discount*/invoices.billDiscountAppliedMinor
+  // for reporting/reconciliation — never to re-derive the totals above.
+  discountPercentBasisPoints: z.number().int().nullable().optional(),
+  discountAmountMinor: MinorUnitsSchema.nullable().optional(),
+  discountReasonCode: z.string().nullable().optional(),
+  discountApprovedByUserId: z.string().uuid().nullable().optional(),
+  billDiscountAppliedMinor: MinorUnitsSchema.nullable().optional(),
 });
 export type OfflineSaleCompletedPayload = z.infer<typeof OfflineSaleCompletedPayloadSchema>;

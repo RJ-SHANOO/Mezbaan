@@ -6,9 +6,12 @@ import { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { AuditLogService } from "./audit-log.service.js";
 import { CategoriesService } from "./categories.service.js";
+import { DiscountsService } from "./discounts.service.js";
+import { ManagerPinService } from "./manager-pin.service.js";
 import { MenuSnapshotCacheService } from "./menu-snapshot-cache.service.js";
 import { ModifierGroupsService } from "./modifier-groups.service.js";
 import { ModifierOptionsService } from "./modifier-options.service.js";
+import { PermissionsService } from "./permissions.service.js";
 import { PriceListItemsService } from "./price-list-items.service.js";
 import { PriceListsService } from "./price-lists.service.js";
 import { PriceResolutionService } from "./price-resolution.service.js";
@@ -53,8 +56,18 @@ beforeAll(async () => {
   // below as an unconditional cache miss, not fail the whole suite here.
   await redis.connect().catch(() => {});
   const auditLogService = new AuditLogService(db);
+  const permissionsService = new PermissionsService(db);
   menuSnapshotCacheService = new MenuSnapshotCacheService(redis);
-  service = new SyncSnapshotService(db, new PriceResolutionService(db), menuSnapshotCacheService, new TaxRulesService(db, auditLogService), new TaxSettingsService(db, auditLogService), new ServiceChargeSettingsService(db, auditLogService));
+  service = new SyncSnapshotService(
+    db,
+    new PriceResolutionService(db),
+    menuSnapshotCacheService,
+    new TaxRulesService(db, auditLogService),
+    new TaxSettingsService(db, auditLogService),
+    new ServiceChargeSettingsService(db, auditLogService),
+    permissionsService,
+    new DiscountsService(db, auditLogService, new ManagerPinService(db, permissionsService, auditLogService, {})),
+  );
   categoriesService = new CategoriesService(db, auditLogService);
   productsService = new ProductsService(db, auditLogService);
   priceListsService = new PriceListsService(db, auditLogService, menuSnapshotCacheService);

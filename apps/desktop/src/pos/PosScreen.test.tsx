@@ -22,9 +22,30 @@ vi.mock("../shared/menu-client.js", () => ({
 }));
 
 const completeOfflineSaleMock = vi.fn();
+const getDiscountSettingsMock = vi.fn();
 vi.mock("../shared/offline-sale-client.js", () => ({
   completeOfflineSale: (...args: unknown[]) => completeOfflineSaleMock(...args),
+  getDiscountSettings: (...args: unknown[]) => getDiscountSettingsMock(...args),
 }));
+
+// ManagerPinModal (P1-13) reads the same staff roster StaffLoginGate does.
+const listStaffOptionsMock = vi.fn();
+vi.mock("../shared/auth-client.js", () => ({
+  listStaffOptions: (...args: unknown[]) => listStaffOptionsMock(...args),
+}));
+
+// Same native-setter bypass several tests below already use inline —
+// shared here for the new discount/PIN-modal test.
+const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+const nativeSelectValueSetter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")?.set;
+function typeInto(input: HTMLInputElement, value: string): void {
+  nativeInputValueSetter?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+function selectValue(select: HTMLSelectElement, value: string): void {
+  nativeSelectValueSetter?.call(select, value);
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
 
 const { PosScreen } = await import("./PosScreen.js");
 
@@ -57,6 +78,9 @@ async function renderAndFlush(): Promise<void> {
 // about it don't have to set one themselves on top of their syncMenu mock.
 beforeEach(() => {
   getMenuSyncVersionMock.mockResolvedValue(null);
+  // getDiscountSettings is called unconditionally on every mount too — a
+  // harmless "nothing synced yet" default, same reasoning as above.
+  getDiscountSettingsMock.mockResolvedValue({ reasonCodes: [], limits: { maxUnapprovedPercentBasisPoints: null, maxUnapprovedAmountMinor: null } });
 });
 
 afterEach(() => {
@@ -73,6 +97,8 @@ afterEach(() => {
   getMenuSyncVersionMock.mockReset();
   getModifierGroupsForProductMock.mockReset();
   completeOfflineSaleMock.mockReset();
+  getDiscountSettingsMock.mockReset();
+  listStaffOptionsMock.mockReset();
 });
 
 describe("PosScreen", () => {
@@ -336,15 +362,19 @@ describe("PosScreen", () => {
       syncMenuMock.mockResolvedValue("v1");
       getModifierGroupsForProductMock.mockResolvedValue([]);
       completeOfflineSaleMock.mockResolvedValue({
-        id: "op-1",
-        documentNumber: "B1-T1-000001",
-        orderType: "takeaway",
-        currency: "PKR",
-        subtotalMinor: "1500",
-        serviceChargeMinor: "0",
-        taxBaseMinor: "1500",
-        taxMinor: "0",
-        totalMinor: "1500",
+        outcome: "completed",
+        data: {
+          id: "op-1",
+          documentNumber: "B1-T1-000001",
+          orderType: "takeaway",
+          currency: "PKR",
+          subtotalMinor: "1500",
+          serviceChargeMinor: "0",
+          taxBaseMinor: "1500",
+          taxMinor: "0",
+          billDiscountAppliedMinor: null,
+          totalMinor: "1500",
+        },
       });
       await renderAndFlush();
       await addProductToCartViaTap();
@@ -356,7 +386,13 @@ describe("PosScreen", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
 
-      expect(completeOfflineSaleMock).toHaveBeenCalledWith("takeaway", "PKR", expect.arrayContaining([expect.objectContaining({ productId: "prod-1" })]), expect.any(String));
+      expect(completeOfflineSaleMock).toHaveBeenCalledWith(
+        "takeaway",
+        "PKR",
+        expect.arrayContaining([expect.objectContaining({ productId: "prod-1" })]),
+        expect.any(String),
+        undefined,
+      );
       const cart = container?.querySelector("[aria-label='Cart']");
       expect(cart?.textContent).toContain("Cart is empty.");
       expect(cart?.textContent).toContain("B1-T1-000001");
@@ -381,6 +417,83 @@ describe("PosScreen", () => {
       const cart = container?.querySelector("[aria-label='Cart']");
       expect(cart?.textContent).toContain("pair it again");
       expect(cart?.textContent).toContain("1× Cheeseburger"); // the sale failed, so nothing was cleared
+    });
+
+    it("P1-13: an over-limit discount prompts for a manager PIN, then retries checkout with it filled in", async () => {
+      getMenuCategoriesMock.mockResolvedValue([]);
+      getMenuProductsMock.mockResolvedValue([product]);
+      syncMenuMock.mockResolvedValue("v1");
+      getModifierGroupsForProductMock.mockResolvedValue([]);
+      getDiscountSettingsMock.mockResolvedValue({
+        reasonCodes: [{ code: "manager_comp", label: "Manager comp" }],
+        limits: { maxUnapprovedPercentBasisPoints: 1000, maxUnapprovedAmountMinor: null },
+      });
+      listStaffOptionsMock.mockResolvedValue([{ userId: "manager-1", displayName: "Alex Manager", roleKey: "branch_manager" }]);
+      completeOfflineSaleMock.mockResolvedValueOnce({ outcome: "discountApprovalRequired" }).mockResolvedValueOnce({
+        outcome: "completed",
+        data: {
+          id: "op-1",
+          documentNumber: "B1-T1-000002",
+          orderType: "takeaway",
+          currency: "PKR",
+          subtotalMinor: "1350",
+          serviceChargeMinor: "0",
+          taxBaseMinor: "1350",
+          taxMinor: "0",
+          billDiscountAppliedMinor: "150",
+          totalMinor: "1350",
+        },
+      });
+
+      await renderAndFlush();
+      await addProductToCartViaTap();
+
+      // Apply a 20% discount -- over this restaurant's own 10% own-authority limit.
+      const addDiscountButton = [...(container?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "+ Add discount");
+      await act(async () => addDiscountButton?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      const valueInput = container?.querySelector("input[placeholder='e.g. 10']") as HTMLInputElement;
+      await act(async () => typeInto(valueInput, "20"));
+      const reasonSelect = container?.querySelector("select") as HTMLSelectElement;
+      await act(async () => selectValue(reasonSelect, "manager_comp"));
+      const applyButton = [...(container?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Apply");
+      await act(async () => applyButton?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+
+      const checkoutButton = container?.querySelector("[aria-label='Checkout']");
+      await act(async () => {
+        checkoutButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(completeOfflineSaleMock).toHaveBeenCalledTimes(1);
+      const dialog = container?.querySelector("[role='dialog']");
+      expect(dialog).not.toBeNull();
+      expect(dialog?.textContent).toContain("Approve discount");
+
+      await act(async () => {
+        await Promise.resolve(); // let ManagerPinModal's own listStaffOptions effect resolve
+      });
+      const managerSelect = dialog?.querySelector("select") as HTMLSelectElement;
+      await act(async () => selectValue(managerSelect, "manager-1"));
+      const pinInput = dialog?.querySelector("input[type='password']") as HTMLInputElement;
+      await act(async () => typeInto(pinInput, "4321"));
+      const approveButton = [...(dialog?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Approve");
+      await act(async () => {
+        approveButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(completeOfflineSaleMock).toHaveBeenCalledTimes(2);
+      expect(completeOfflineSaleMock).toHaveBeenLastCalledWith(
+        "takeaway",
+        "PKR",
+        expect.any(Array),
+        expect.any(String),
+        expect.objectContaining({ percentBasisPoints: 2000, reasonCode: "manager_comp", managerUserId: "manager-1", managerPin: "4321" }),
+      );
+      expect(container?.querySelector("[role='dialog']")).toBeNull();
+      expect(container?.querySelector("[aria-label='Cart']")?.textContent).toContain("B1-T1-000002");
     });
   });
 });

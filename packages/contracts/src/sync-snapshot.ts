@@ -15,6 +15,13 @@ export const SnapshotStaffMemberSchema = z.object({
   // Null for a user who's never set a manager PIN (P1-13) — nothing to verify
   // offline for them yet.
   pinHash: z.string().nullable(),
+  // P1-13: resolved server-side (PermissionsService.hasPermission against
+  // "pos.discount.approve") rather than synced as a raw permission list —
+  // the offline PIN check (manager_pin_offline.rs) deliberately verifies
+  // only the PIN itself, never a role permission, so an offline approval
+  // flow needs this to know a correct PIN actually belongs to someone
+  // authorized to approve, not just someone with a PIN set at all.
+  canApproveDiscount: z.boolean(),
 });
 export type SnapshotStaffMember = z.infer<typeof SnapshotStaffMemberSchema>;
 
@@ -159,11 +166,35 @@ export const SnapshotMenuSchema = z.object({
 });
 export type SnapshotMenu = z.infer<typeof SnapshotMenuSchema>;
 
+/**
+ * P1-13 (offline half): this restaurant's discount reason codes and its
+ * own-authority limit (discounts.ts's own DiscountReasonCodeSchema/
+ * DiscountLimitsSchema, restated here rather than reused directly since
+ * this is the synced-down shape, not the admin CRUD response shape —
+ * e.g. only active reason codes are worth offering a cashier offline).
+ * Restaurant-wide, same as staff/branches above, not branch-scoped like
+ * `menu` — discount_limit_settings/discount_reason_codes have no
+ * branchId column at all.
+ */
+export const SnapshotDiscountReasonCodeSchema = z.object({
+  code: z.string(),
+  label: z.string(),
+});
+export type SnapshotDiscountReasonCode = z.infer<typeof SnapshotDiscountReasonCodeSchema>;
+
+export const SnapshotDiscountSettingsSchema = z.object({
+  reasonCodes: z.array(SnapshotDiscountReasonCodeSchema),
+  maxUnapprovedPercentBasisPoints: z.number().int().nullable(),
+  maxUnapprovedAmountMinor: z.string().regex(MINOR_UNITS_PATTERN, "maxUnapprovedAmountMinor must be an integer string").nullable(),
+});
+export type SnapshotDiscountSettings = z.infer<typeof SnapshotDiscountSettingsSchema>;
+
 export const SnapshotContentSchema = z.object({
   restaurantId: z.string().uuid(),
   branches: z.array(SnapshotBranchSchema),
   staff: z.array(SnapshotStaffMemberSchema),
   menu: SnapshotMenuSchema,
+  discountSettings: SnapshotDiscountSettingsSchema,
 });
 export type SnapshotContent = z.infer<typeof SnapshotContentSchema>;
 

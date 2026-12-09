@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { SnapshotContentSchema, SyncSnapshotResponseSchema } from "./sync-snapshot.js";
 
+const emptyDiscountSettings = { reasonCodes: [], maxUnapprovedPercentBasisPoints: null, maxUnapprovedAmountMinor: null };
+
 const emptyMenu = {
   branchId: "11111111-1111-1111-8111-111111111112",
   categories: [],
@@ -19,9 +21,30 @@ describe("SnapshotContentSchema", () => {
       restaurantId: "11111111-1111-1111-8111-111111111111",
       branches: [{ id: "11111111-1111-1111-8111-111111111112", name: "Main", timezone: "Asia/Karachi", status: "active" }],
       staff: [
-        { id: "11111111-1111-1111-8111-111111111113", displayName: "Owner", email: "o@example.test", roleKey: "owner", branchId: null, status: "active", pinHash: null },
+        {
+          id: "11111111-1111-1111-8111-111111111113",
+          displayName: "Owner",
+          email: "o@example.test",
+          roleKey: "owner",
+          branchId: null,
+          status: "active",
+          pinHash: null,
+          canApproveDiscount: true,
+        },
       ],
       menu: emptyMenu,
+      discountSettings: emptyDiscountSettings,
+    };
+    expect(SnapshotContentSchema.parse(content)).toEqual(content);
+  });
+
+  it("accepts discount settings with reason codes and a configured limit", () => {
+    const content = {
+      restaurantId: "11111111-1111-1111-8111-111111111111",
+      branches: [],
+      staff: [],
+      menu: emptyMenu,
+      discountSettings: { reasonCodes: [{ code: "loyalty", label: "Loyalty" }], maxUnapprovedPercentBasisPoints: 1000, maxUnapprovedAmountMinor: "50000" },
     };
     expect(SnapshotContentSchema.parse(content)).toEqual(content);
   });
@@ -57,11 +80,11 @@ describe("SnapshotContentSchema", () => {
       productModifierGroups: [],
       taxConfig: [],
     };
-    expect(SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu }).menu).toEqual(menu);
+    expect(SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu, discountSettings: emptyDiscountSettings }).menu).toEqual(menu);
 
     const badPrice = { ...menu.prices[0], variantId: "11111111-1111-1111-8111-111111111117" };
     expect(() =>
-      SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu: { ...menu, prices: [badPrice] } }),
+      SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu: { ...menu, prices: [badPrice] }, discountSettings: emptyDiscountSettings }),
     ).toThrow();
   });
 
@@ -82,11 +105,11 @@ describe("SnapshotContentSchema", () => {
         },
       ],
     };
-    expect(SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu }).menu).toEqual(menu);
+    expect(SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu, discountSettings: emptyDiscountSettings }).menu).toEqual(menu);
 
     const badPrice = { ...menu.prices[0], productId: "11111111-1111-1111-8111-111111111115" };
     expect(() =>
-      SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu: { ...menu, prices: [badPrice] } }),
+      SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu: { ...menu, prices: [badPrice] }, discountSettings: emptyDiscountSettings }),
     ).toThrow();
   });
 });

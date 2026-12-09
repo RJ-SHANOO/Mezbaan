@@ -1,14 +1,21 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import { schema, withTenant, type Database } from "@mezbaan/db";
-import type { OrderType, SnapshotContent, SnapshotMenu, SnapshotTaxConfig, SyncSnapshotResponse } from "@mezbaan/contracts";
+import type { OrderType, SnapshotContent, SnapshotDiscountSettings, SnapshotMenu, SnapshotTaxConfig, SyncSnapshotResponse } from "@mezbaan/contracts";
 import { DATABASE } from "./db.module.js";
+import { DiscountsService } from "./discounts.service.js";
 import { MenuSnapshotCacheService } from "./menu-snapshot-cache.service.js";
+import { PermissionsService } from "./permissions.service.js";
 import { PriceResolutionService } from "./price-resolution.service.js";
 import { ServiceChargeSettingsService } from "./service-charge-settings.service.js";
 import { signBytes } from "./snapshot-signing.js";
 import { TaxRulesService } from "./tax-rules.service.js";
 import { TaxSettingsService } from "./tax-settings.service.js";
+
+// P1-13: the one permission that matters for the offline PIN approval flow
+// today (bill-level discounts) — see manager_pin_offline.rs's own
+// SnapshotStaffMember docs for why this can't just be "a valid PIN".
+const DISCOUNT_APPROVE_PERMISSION = "pos.discount.approve";
 
 const ORDER_TYPES: readonly OrderType[] = ["dine_in", "takeaway", "delivery"];
 
@@ -32,6 +39,8 @@ export class SyncSnapshotService {
     private readonly taxRulesService: TaxRulesService,
     private readonly taxSettingsService: TaxSettingsService,
     private readonly serviceChargeSettingsService: ServiceChargeSettingsService,
+    private readonly permissionsService: PermissionsService,
+    private readonly discountsService: DiscountsService,
   ) {}
 
   async buildSnapshot(restaurantId: string, branchId: string): Promise<SyncSnapshotResponse> {
@@ -67,8 +76,30 @@ export class SyncSnapshotService {
       return { branches, staff: staff.map((row) => ({ ...row, pinHash: row.pinHash ?? null })) };
     });
 
+    // One hasPermission check per distinct roleKey, not per staff member —
+    // there are only ever 5 fixed roles (P1-09), so this is cheap regardless,
+    // but there's no reason to re-ask the same question once per person.
+    const distinctRoleKeys = [...new Set(staff.map((member) => member.roleKey))];
+    const canApproveDiscountByRole = new Map(
+      await Promise.all(distinctRoleKeys.map(async (roleKey) => [roleKey, await this.permissionsService.hasPermission(roleKey, DISCOUNT_APPROVE_PERMISSION)] as const)),
+    );
+    const staffWithApproval = staff.map((member) => ({ ...member, canApproveDiscount: canApproveDiscountByRole.get(member.roleKey) ?? false }));
+
     const menu = await this.loadMenu(restaurantId, branchId);
-    return { restaurantId, branches, staff, menu };
+    const discountSettings = await this.loadDiscountSettings(restaurantId);
+    return { restaurantId, branches, staff: staffWithApproval, menu, discountSettings };
+  }
+
+  /** P1-13 (offline half): only active reason codes are worth offering a
+   * cashier offline — mirrors requireActiveReasonCode's own online check
+   * (DiscountsService), which an inactive code would fail anyway. */
+  private async loadDiscountSettings(restaurantId: string): Promise<SnapshotDiscountSettings> {
+    const [reasonCodes, limits] = await Promise.all([this.discountsService.listReasonCodes(restaurantId), this.discountsService.getLimits(restaurantId)]);
+    return {
+      reasonCodes: reasonCodes.filter((code) => code.isActive).map((code) => ({ code: code.code, label: code.label })),
+      maxUnapprovedPercentBasisPoints: limits.maxUnapprovedPercentBasisPoints,
+      maxUnapprovedAmountMinor: limits.maxUnapprovedAmountMinor?.toString() ?? null,
+    };
   }
 
   /** P4-01: the same cached, priced menu computation `buildSnapshot` uses

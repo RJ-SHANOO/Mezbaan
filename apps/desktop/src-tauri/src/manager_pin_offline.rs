@@ -59,6 +59,14 @@ struct SnapshotStaffMember {
     status: String,
     #[serde(rename = "pinHash")]
     pin_hash: Option<String>,
+    /// P1-13: resolved server-side (PermissionsService.hasPermission against
+    /// "pos.discount.approve") and synced down alongside the PIN hash —
+    /// `verify_pin` below checks only the PIN itself, never a role
+    /// permission (see its own docs), so a sensitive action's offline
+    /// approval flow needs this to know the PIN belongs to someone actually
+    /// authorized to approve, not just someone with a PIN set at all.
+    #[serde(rename = "canApproveDiscount", default)]
+    can_approve_discount: bool,
 }
 
 #[derive(Deserialize)]
@@ -76,9 +84,19 @@ pub fn ingest_snapshot(conn: &mut Connection, version: &str, content_json: &str)
     tx.execute("DELETE FROM offline_staff", [])?;
     for member in &content.staff {
         tx.execute(
-            "INSERT INTO offline_staff (user_id, display_name, email, role_key, branch_id, status, pin_hash, snapshot_version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            (&member.id, &member.display_name, &member.email, &member.role_key, &member.branch_id, &member.status, &member.pin_hash, version),
+            "INSERT INTO offline_staff (user_id, display_name, email, role_key, branch_id, status, pin_hash, snapshot_version, can_approve_discount)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            (
+                &member.id,
+                &member.display_name,
+                &member.email,
+                &member.role_key,
+                &member.branch_id,
+                &member.status,
+                &member.pin_hash,
+                version,
+                member.can_approve_discount as i64,
+            ),
         )?;
     }
     let count = content.staff.len();
@@ -126,6 +144,27 @@ pub fn verify_pin(conn: &Connection, user_id: &str, pin: &str) -> Result<PinVeri
     let failed_attempts = record_failed_attempt(conn, user_id)?;
     if failed_attempts >= MAX_FAILED_ATTEMPTS {
         Ok(PinVerifyOutcome::Locked)
+    } else {
+        Ok(PinVerifyOutcome::Denied)
+    }
+}
+
+/// P1-13: `verify_pin`'s own approval-flavored counterpart — same PIN/
+/// lockout check, plus `can_approve_discount` (synced per staff member,
+/// see `SnapshotStaffMember`'s own docs for why this can't just be "any
+/// valid PIN"). A correct PIN belonging to someone without the permission
+/// is `Denied`, not a distinct outcome — "wrong PIN, no PIN set, locked
+/// out, or missing permission all look the same to the caller" is this
+/// module's own online counterpart's exact wording
+/// (packages/nest-core/src/manager-pin.service.ts), kept identical here.
+pub fn verify_pin_for_discount_approval(conn: &Connection, user_id: &str, pin: &str) -> Result<PinVerifyOutcome, OfflinePinError> {
+    let outcome = verify_pin(conn, user_id, pin)?;
+    if outcome != PinVerifyOutcome::Approved {
+        return Ok(outcome);
+    }
+    let can_approve: i64 = conn.query_row("SELECT can_approve_discount FROM offline_staff WHERE user_id = ?1", [user_id], |row| row.get(0))?;
+    if can_approve != 0 {
+        Ok(PinVerifyOutcome::Approved)
     } else {
         Ok(PinVerifyOutcome::Denied)
     }
@@ -195,7 +234,10 @@ fn verify_pin_hash(plain: &str, stored: &str) -> bool {
 }
 
 /// N=16384 (log_n=14), r=8, p=1 — Node's crypto.scrypt() defaults, matched exactly.
-fn scrypt_derive(plain: &str, salt: &[u8], output_len: usize) -> Option<Vec<u8>> {
+// pub(crate), not pub: only offline_sales.rs's own tests need to mint a
+// real PIN hash to seed cross-module fixtures with; nothing outside tests
+// should ever derive a hash itself rather than going through verify_pin.
+pub(crate) fn scrypt_derive(plain: &str, salt: &[u8], output_len: usize) -> Option<Vec<u8>> {
     let params = scrypt::Params::new(14, 8, 1, output_len).ok()?;
     let mut output = vec![0u8; output_len];
     scrypt::scrypt(plain.as_bytes(), salt, &params, &mut output).ok()?;
@@ -227,6 +269,7 @@ mod tests {
     fn test_conn() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(include_str!("../migrations/0003_manager_pin_offline.sql")).unwrap();
+        conn.execute_batch(include_str!("../migrations/0013_discount_settings.sql")).unwrap();
         conn
     }
 

@@ -6,6 +6,7 @@
 //! live from the same server being verified (see snapshot_sync.rs).
 use crate::db::DbState;
 use crate::device_token::DEVICE_TOKEN_ACCOUNT;
+use crate::discount_cache;
 use crate::manager_pin_offline;
 use crate::menu_cache::{self, MenuCategory, MenuProduct, ModifierGroupWithOptions, TaxConfig};
 use crate::secure_store;
@@ -27,6 +28,7 @@ pub fn sync_menu(db_state: State<DbState>, api_base_url: String, public_key_pem:
 
     manager_pin_offline::ingest_snapshot(conn, &snapshot.version, &snapshot.content_json).map_err(|e| e.to_string())?;
     menu_cache::ingest_snapshot(conn, &snapshot.content_json).map_err(|e| e.to_string())?;
+    discount_cache::ingest_snapshot(conn, &snapshot.content_json).map_err(|e| e.to_string())?;
     // P2-17: persisted so get_menu_sync_version reflects it immediately on every
     // later read, including after this terminal restarts.
     sync_status::record_menu_sync_version(conn, &snapshot.version).map_err(|e| e.to_string())?;

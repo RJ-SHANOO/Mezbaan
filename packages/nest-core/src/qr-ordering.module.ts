@@ -2,9 +2,12 @@ import { Module, type DynamicModule } from "@nestjs/common";
 import { AuditLogService } from "./audit-log.service.js";
 import { BranchQrSettingsService } from "./branch-qr-settings.service.js";
 import { BusinessDaysService } from "./business-days.service.js";
+import { DiscountsService } from "./discounts.service.js";
+import { MANAGER_PIN_OPTIONS, ManagerPinService } from "./manager-pin.service.js";
 import { MenuSnapshotCacheService } from "./menu-snapshot-cache.service.js";
 import { OrderItemsService } from "./order-items.service.js";
 import { OrdersService } from "./orders.service.js";
+import { PermissionsService } from "./permissions.service.js";
 import { PriceResolutionService } from "./price-resolution.service.js";
 import { ProductStockStatusService } from "./product-stock-status.service.js";
 import { QrOrderingController } from "./qr-ordering.controller.js";
@@ -48,6 +51,10 @@ export class QrOrderingModule {
         OrderItemsService,
         OrdersService,
         RateLimiterService,
+        PermissionsService,
+        ManagerPinService,
+        { provide: MANAGER_PIN_OPTIONS, useValue: {} },
+        DiscountsService,
       ],
     };
   }

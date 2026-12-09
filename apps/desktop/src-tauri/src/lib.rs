@@ -3,6 +3,7 @@ mod charges_commands;
 mod db;
 mod device_identity;
 mod device_token;
+mod discount_cache;
 mod document_number;
 mod escpos;
 mod hub_auth;
@@ -77,6 +78,7 @@ pub fn run() {
             menu_commands::get_tax_config,
             charges_commands::compute_offline_charges,
             offline_sale_commands::complete_offline_sale,
+            offline_sale_commands::get_discount_settings,
             printer_commands::print_raw_escpos,
             printer_commands::kick_cash_drawer,
             printer_commands::enqueue_print_job,

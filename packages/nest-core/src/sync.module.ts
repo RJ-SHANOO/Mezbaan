@@ -2,9 +2,12 @@ import { Module, type DynamicModule } from "@nestjs/common";
 import { AuditLogService } from "./audit-log.service.js";
 import { DeviceAuthGuard } from "./device-auth.guard.js";
 import { DeviceService } from "./device.service.js";
+import { DiscountsService } from "./discounts.service.js";
+import { ManagerPinService, MANAGER_PIN_OPTIONS } from "./manager-pin.service.js";
 import { MenuSnapshotCacheService } from "./menu-snapshot-cache.service.js";
 import { OfflineSaleSyncService } from "./offline-sale-sync.service.js";
 import { OutboxService } from "./outbox.service.js";
+import { PermissionsService } from "./permissions.service.js";
 import { PriceResolutionService } from "./price-resolution.service.js";
 import { ServiceChargeSettingsService } from "./service-charge-settings.service.js";
 import { SyncController } from "./sync.controller.js";
@@ -46,6 +49,15 @@ export class SyncModule {
         TaxRulesService,
         TaxSettingsService,
         ServiceChargeSettingsService,
+        // P1-13: SyncSnapshotService now also resolves each staff member's
+        // discount-approval permission and this restaurant's discount
+        // reason codes/limits (DiscountsService), the server-side half of
+        // the offline manager-PIN approval flow — ManagerPinService is
+        // DiscountsService's own dependency, not called directly here.
+        PermissionsService,
+        { provide: MANAGER_PIN_OPTIONS, useValue: {} },
+        ManagerPinService,
+        DiscountsService,
         // P2-45 (exit-gate hardening): SyncService.receiveBatch needs
         // OfflineSaleSyncService to turn a synced offline sale into a real
         // order + invoice, and that service's own @Optional() OutboxService

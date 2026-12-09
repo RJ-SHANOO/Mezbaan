@@ -136,6 +136,31 @@ pub fn calculate_service_charge(subtotal: i128, rate_basis_points: i64, mode: Ro
     apply_percentage(subtotal, rate_basis_points, mode)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiscountResult {
+    pub discount: i128,
+    pub after_discount: i128,
+}
+
+/// Mirrors packages/domain/src/discount.ts's clampDiscount exactly: a bill
+/// can't owe the customer money, so the discount never exceeds `amount`.
+fn clamp_discount(amount: i128, discount: i128) -> Result<DiscountResult, ChargesError> {
+    if discount < 0 {
+        return Err(ChargesError("discount: discount amount must not be negative".to_string()));
+    }
+    let clamped = discount.min(amount);
+    Ok(DiscountResult { discount: clamped, after_discount: amount - clamped })
+}
+
+pub fn apply_percentage_discount(amount_minor: i128, rate_basis_points: i64, mode: RoundingMode) -> Result<DiscountResult, ChargesError> {
+    let discount = apply_percentage(amount_minor, rate_basis_points, mode)?;
+    clamp_discount(amount_minor, discount)
+}
+
+pub fn apply_fixed_discount(amount_minor: i128, discount_minor: i128) -> Result<DiscountResult, ChargesError> {
+    clamp_discount(amount_minor, discount_minor)
+}
+
 pub struct ChargesConfig {
     pub pricing_mode: PricingMode,
     /// Already summed across every stacked rule, same as the TypeScript side.
@@ -301,5 +326,54 @@ mod tests {
     fn reconciles_exactly_service_charge_plus_tax_exclusive_breakdown_always_sums_to_total() {
         let result = compute_charges(7_777, &config(PricingMode::Exclusive, 1375, Some(1000), Some(false)), RoundingMode::HalfUp).unwrap();
         assert_eq!(result.tax + result.service_charge + result.subtotal, result.total);
+    }
+
+    // Copied 1:1 from packages/domain/src/discount.test.ts's own fixed cases (P1-13).
+
+    #[test]
+    fn computes_a_straightforward_percentage_discount() {
+        let result = apply_percentage_discount(1_000, 1_000, RoundingMode::HalfUp).unwrap(); // 10%
+        assert_eq!(result.discount, 100);
+        assert_eq!(result.after_discount, 900);
+    }
+
+    #[test]
+    fn fixed_discount_subtracts_the_amount() {
+        let result = apply_fixed_discount(1_000, 300).unwrap();
+        assert_eq!(result.discount, 300);
+        assert_eq!(result.after_discount, 700);
+    }
+
+    #[test]
+    fn fixed_discount_clamps_so_the_bill_never_goes_negative() {
+        let result = apply_fixed_discount(500, 1_000).unwrap();
+        assert_eq!(result.discount, 500);
+        assert_eq!(result.after_discount, 0);
+    }
+
+    #[test]
+    fn fixed_discount_rejects_a_negative_amount() {
+        assert!(apply_fixed_discount(500, -100).is_err());
+    }
+
+    #[test]
+    fn discount_plus_after_discount_always_equals_the_original_amount() {
+        for amount in [0, 1, 999, 10_000, 1_234_567] {
+            for discount in [0, 1, 500, 10_000, 2_000_000] {
+                let result = apply_fixed_discount(amount, discount).unwrap();
+                assert_eq!(result.discount + result.after_discount, amount);
+            }
+        }
+    }
+
+    #[test]
+    fn a_percentage_discount_never_exceeds_the_amount_it_applies_to() {
+        for amount in [0, 1, 999, 10_000, 1_234_567] {
+            for rate in [0, 1, 5_000, 10_000] {
+                let result = apply_percentage_discount(amount, rate, RoundingMode::HalfUp).unwrap();
+                assert!(result.discount <= amount);
+                assert!(result.after_discount >= 0);
+            }
+        }
     }
 }

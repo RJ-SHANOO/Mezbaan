@@ -71,6 +71,14 @@ export class OfflineSaleSyncService {
         currency: params.payload.currency,
         openedByUserId: actorUserId,
         closedAt: now,
+        // P1-13: the terminal already resolved and (if needed) got manager
+        // approval for this discount offline (offline_sales.rs's own
+        // resolve_discount) — recorded here purely for reporting/audit
+        // parity with the online discount endpoints, never re-decided.
+        discountPercentBasisPoints: params.payload.discountPercentBasisPoints ?? null,
+        discountAmountMinor: params.payload.discountAmountMinor ? BigInt(params.payload.discountAmountMinor) : null,
+        discountReasonCode: params.payload.discountReasonCode ?? null,
+        discountApprovedByUserId: params.payload.discountApprovedByUserId ?? null,
       })
       .returning();
     const order = orderRows[0];
@@ -130,6 +138,12 @@ export class OfflineSaleSyncService {
         taxRateBasisPoints: params.payload.taxRateBasisPoints,
         serviceChargeRateBasisPoints: params.payload.serviceChargeRateBasisPoints,
         appliedTaxRules: params.payload.appliedTaxRules,
+        // P1-13: the exact amount the terminal's own discount subtracted —
+        // same meaning as InvoicesService.generate's own
+        // billDiscountAppliedMinor, needed so P2-26's reconciliation (which
+        // subtracts this from the recomputed raw subtotal) doesn't flag a
+        // correctly-discounted offline sale as a mismatch.
+        billDiscountAppliedMinor: params.payload.billDiscountAppliedMinor ? BigInt(params.payload.billDiscountAppliedMinor) : null,
         actorUserId,
       })
       .returning();

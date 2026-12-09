@@ -2,10 +2,28 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CartPanel, type CheckoutStatus } from "./CartPanel.js";
+import { CartPanel, type AppliedDiscount, type CheckoutStatus } from "./CartPanel.js";
 import type { CartLine } from "./cart.js";
+import type { DiscountSettings } from "../shared/offline-sale-client.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// React tracks a controlled input/select's own last value and ignores a
+// plain `.value = x` assignment's resulting event unless the native setter
+// is called directly first — same helper PairingGate.test.tsx/
+// PrinterSetupScreen.test.tsx already use.
+const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+const nativeSelectValueSetter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, "value")?.set;
+
+function typeInto(input: HTMLInputElement, value: string): void {
+  nativeInputValueSetter?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function selectValue(select: HTMLSelectElement, value: string): void {
+  nativeSelectValueSetter?.call(select, value);
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
 
 let container: HTMLDivElement | undefined;
 let root: Root | undefined;
@@ -30,6 +48,9 @@ function render(
   onRemove: (lineId: string) => void = vi.fn(),
   onCheckout: () => void = vi.fn(),
   checkoutStatus: CheckoutStatus = { kind: "idle" },
+  discountSettings: DiscountSettings | null = null,
+  discount: AppliedDiscount | null = null,
+  onApplyDiscount: (discount: AppliedDiscount | null) => void = vi.fn(),
 ): void {
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -46,6 +67,9 @@ function render(
         rush={false}
         onRushChange={vi.fn()}
         hubConnected={false}
+        discountSettings={discountSettings}
+        discount={discount}
+        onApplyDiscount={onApplyDiscount}
       />,
     );
   });
@@ -107,7 +131,18 @@ describe("CartPanel — small cart (unvirtualized)", () => {
   it("shows the document number and total once a sale succeeds, even though the cart is now empty", () => {
     render([], vi.fn(), vi.fn(), {
       kind: "success",
-      invoice: { id: "op-1", documentNumber: "B1-T1-000001", orderType: "dine_in", currency: "PKR", subtotalMinor: "1500", serviceChargeMinor: "0", taxBaseMinor: "1500", taxMinor: "0", totalMinor: "1500" },
+      invoice: {
+        id: "op-1",
+        documentNumber: "B1-T1-000001",
+        orderType: "dine_in",
+        currency: "PKR",
+        subtotalMinor: "1500",
+        serviceChargeMinor: "0",
+        taxBaseMinor: "1500",
+        taxMinor: "0",
+        billDiscountAppliedMinor: null,
+        totalMinor: "1500",
+      },
     });
     expect(container?.textContent).toContain("B1-T1-000001");
     expect(container?.textContent).toContain("PKR 15.00");
@@ -116,6 +151,56 @@ describe("CartPanel — small cart (unvirtualized)", () => {
   it("shows a readable error when checkout fails", () => {
     render([makeLine()], vi.fn(), vi.fn(), { kind: "error", message: "this terminal has no stored branch/terminal number — pair it again" });
     expect(container?.textContent).toContain("pair it again");
+  });
+});
+
+describe("CartPanel — discount (P1-13)", () => {
+  const settings: DiscountSettings = { reasonCodes: [{ code: "loyalty", label: "Loyalty" }], limits: { maxUnapprovedPercentBasisPoints: 2000, maxUnapprovedAmountMinor: null } };
+
+  it("hides the discount control entirely until settings have synced", () => {
+    render([makeLine()], vi.fn(), vi.fn(), { kind: "idle" }, null);
+    expect(container?.textContent).not.toContain("discount");
+    expect(container?.querySelector("button")?.textContent).not.toContain("discount");
+  });
+
+  it("disables the add-discount button when no reason codes are configured", () => {
+    render([makeLine()], vi.fn(), vi.fn(), { kind: "idle" }, { reasonCodes: [], limits: settings.limits });
+    const button = Array.from(container?.querySelectorAll("button") ?? []).find((b) => b.textContent?.includes("discount"));
+    expect(button?.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("applying a percentage discount calls onApplyDiscount with the right basis points and reason code", () => {
+    const onApplyDiscount = vi.fn();
+    render([makeLine()], vi.fn(), vi.fn(), { kind: "idle" }, settings, null, onApplyDiscount);
+
+    const addButton = Array.from(container?.querySelectorAll("button") ?? []).find((b) => b.textContent === "+ Add discount");
+    act(() => {
+      addButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    const valueInput = container?.querySelector("input[placeholder='e.g. 10']") as HTMLInputElement;
+    act(() => typeInto(valueInput, "10"));
+    const select = container?.querySelector("select") as HTMLSelectElement;
+    act(() => selectValue(select, "loyalty"));
+    const applyButton = Array.from(container?.querySelectorAll("button") ?? []).find((b) => b.textContent === "Apply");
+    act(() => {
+      applyButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(onApplyDiscount).toHaveBeenCalledWith({ percentBasisPoints: 1000, reasonCode: "loyalty" });
+  });
+
+  it("shows the applied discount and clears it on Remove", () => {
+    const onApplyDiscount = vi.fn();
+    render([makeLine()], vi.fn(), vi.fn(), { kind: "idle" }, settings, { percentBasisPoints: 1000, reasonCode: "loyalty" }, onApplyDiscount);
+
+    expect(container?.textContent).toContain("Discount: 10.00%");
+    const removeButton = Array.from(container?.querySelectorAll("button") ?? []).find((b) => b.textContent === "Remove" && b.closest("div")?.textContent?.includes("Discount"));
+    act(() => {
+      removeButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(onApplyDiscount).toHaveBeenCalledWith(null);
   });
 });
 

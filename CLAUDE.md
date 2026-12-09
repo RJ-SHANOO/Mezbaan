@@ -204,7 +204,7 @@ that file only when you need that detail (e.g. picking up related work).
 - [x] **P1-10** Build tenant context middleware that takes the tenant only from the token and sets it per transaction.
 - [x] **P1-11** Build login, refresh tokens, logout, password reset and server-side session revocation.
 - [x] **P1-12** Build permission checks for the five roles, including branch-level access.
-- [ ] **P1-13** Add a manager PIN for approving sensitive actions, online and offline. Online half + offline primitives (P1-27/P1-27b) done; still no Tauri UI wiring — nothing to wire into until Phase 2's POS terminal exists. [task-log.md#p1-13](docs/task-log.md#p1-13)
+- [ ] **P1-13** Add a manager PIN for approving sensitive actions, online and offline. The stale "nothing to wire into" blocker is resolved (Phase 2's POS terminal exists) — **discount** now has a real, tested, end-to-end offline approval flow (sync-protocol extension, local Rust pricing + PIN+permission check, frontend UI with PIN-prompt retry). **Void and refund are not wired yet** — each needs more than UI: void needs local "already fired" state tracking, refund needs an order-history screen (refunds target an already-settled invoice), neither of which exists on the desktop today. Real, scoped follow-on work, not a quick addition. [task-log.md#p1-13](docs/task-log.md#p1-13)
 - [x] **P1-14** Build the append-only audit log and record who, what, when, where and which device.
 - [x] **P1-15** Build restaurant onboarding: signup, first branch, default roles and locked commission settings.
 - [x] **P1-16** Port `TenantIsolationTest`, extend it to every endpoint and RLS policy, and make it a required CI check.

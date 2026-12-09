@@ -15,9 +15,10 @@ import {
 import { getDeviceIdentity } from "../shared/device-identity-client.js";
 import { connectToBranchHub } from "../shared/hub-connection.js";
 import type { HubClient } from "../shared/hub-client.js";
-import { completeOfflineSale } from "../shared/offline-sale-client.js";
+import { completeOfflineSale, getDiscountSettings, type DiscountSettings } from "../shared/offline-sale-client.js";
+import { ManagerPinModal } from "../shared/ManagerPinModal.js";
 import { addLine, modifierToCartLineModifier, removeLine, type CartLine } from "./cart.js";
-import { CartPanel, type CheckoutStatus } from "./CartPanel.js";
+import { CartPanel, type AppliedDiscount, type CheckoutStatus } from "./CartPanel.js";
 import { CategoryGrid } from "./CategoryGrid.js";
 import { ModifierPicker } from "./ModifierPicker.js";
 import { buildOfflineKitchenTicket, offlineTicketEntityId } from "./offline-kitchen-ticket.js";
@@ -62,6 +63,17 @@ export function PosScreen(): ReactElement {
   const [modifierPicker, setModifierPicker] = useState<{ product: MenuProduct; groups: ModifierGroup[] } | null>(null);
   const [cartError, setCartError] = useState<string | null>(null);
   const [checkoutStatus, setCheckoutStatus] = useState<CheckoutStatus>({ kind: "idle" });
+  // P1-13: loaded once on mount (reason codes + the own-authority limit
+  // rarely change mid-shift) — `null` until the first sync has run, which
+  // disables the discount control rather than guessing a limit.
+  const [discountSettings, setDiscountSettings] = useState<DiscountSettings | null>(null);
+  const [discount, setDiscount] = useState<AppliedDiscount | null>(null);
+  // Set only when a checkout attempt comes back needing (or failing) a
+  // manager's approval — not a thrown error, see completeOfflineSale's own
+  // docs. `null` means the modal is closed.
+  const [pinModalError, setPinModalError] = useState<string | null>(null);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pinModalSubmitting, setPinModalSubmitting] = useState(false);
   // Generated once per checkout attempt, kept stable across a retry (e.g. a
   // double-click, or clicking Checkout again after a transient error) so
   // offline_sales.rs's idempotency check returns the original sale rather
@@ -109,6 +121,21 @@ export function PosScreen(): ReactElement {
       cancelled = true;
       hubClientRef.current?.close();
       hubClientRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getDiscountSettings()
+      .then((settings) => {
+        if (!cancelled) setDiscountSettings(settings);
+      })
+      .catch(() => {
+        // Not synced yet (or genuinely none configured) — DiscountControl
+        // already treats `null` as "discount unavailable", no error needed.
+      });
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -193,23 +220,65 @@ export function PosScreen(): ReactElement {
     [addProductToCart],
   );
 
+  /** P1-13: `managerFields` is only passed on a retry from the PIN modal —
+   * same request, with `discount.managerUserId`/`managerPin` filled in,
+   * mirroring the online discount endpoints' own retry shape (submit the
+   * PIN *with* the action, never as a separate pre-approval call). */
+  const runCheckout = useCallback(
+    (managerFields?: { managerUserId: string; managerPin: string }) => {
+      if (cartLines.length === 0) return;
+      checkoutIdempotencyKeyRef.current ??= crypto.randomUUID();
+      const idempotencyKey = checkoutIdempotencyKeyRef.current;
+      setCheckoutStatus({ kind: "checkingOut" });
+      const discountInput = discount ? { ...discount, managerUserId: managerFields?.managerUserId, managerPin: managerFields?.managerPin } : undefined;
+      completeOfflineSale(DEFAULT_ORDER_TYPE, cartLines[0]!.currency, cartLines, idempotencyKey, discountInput)
+        .then((result) => {
+          if (result.outcome === "completed") {
+            setCheckoutStatus({ kind: "success", invoice: result.data });
+            setCartLines([]);
+            setDiscount(null);
+            setPinModalOpen(false);
+            setPinModalError(null);
+            checkoutIdempotencyKeyRef.current = null;
+            draftOrderIdRef.current = crypto.randomUUID();
+            setFiredLineIds(new Set());
+            return;
+          }
+          setCheckoutStatus({ kind: "idle" });
+          setPinModalOpen(true);
+          setPinModalError(
+            result.outcome === "discountApprovalDenied"
+              ? "Invalid manager PIN."
+              : result.outcome === "discountApprovalLocked"
+                ? "Manager PIN is temporarily locked after too many failed attempts."
+                : null,
+          );
+        })
+        .catch((error: unknown) => {
+          setCheckoutStatus({ kind: "error", message: error instanceof Error ? error.message : "Couldn't complete the sale." });
+        })
+        .finally(() => setPinModalSubmitting(false));
+    },
+    [cartLines, discount],
+  );
+
   const handleCheckout = useCallback(() => {
-    if (cartLines.length === 0 || checkoutStatus.kind === "checkingOut") return;
-    checkoutIdempotencyKeyRef.current ??= crypto.randomUUID();
-    const idempotencyKey = checkoutIdempotencyKeyRef.current;
-    setCheckoutStatus({ kind: "checkingOut" });
-    completeOfflineSale(DEFAULT_ORDER_TYPE, cartLines[0]!.currency, cartLines, idempotencyKey)
-      .then((invoice) => {
-        setCheckoutStatus({ kind: "success", invoice });
-        setCartLines([]);
-        checkoutIdempotencyKeyRef.current = null;
-        draftOrderIdRef.current = crypto.randomUUID();
-        setFiredLineIds(new Set());
-      })
-      .catch((error: unknown) => {
-        setCheckoutStatus({ kind: "error", message: error instanceof Error ? error.message : "Couldn't complete the sale." });
-      });
-  }, [cartLines, checkoutStatus.kind]);
+    if (checkoutStatus.kind === "checkingOut") return;
+    runCheckout();
+  }, [runCheckout, checkoutStatus.kind]);
+
+  const handlePinSubmit = useCallback(
+    (managerUserId: string, pin: string) => {
+      setPinModalSubmitting(true);
+      runCheckout({ managerUserId, managerPin: pin });
+    },
+    [runCheckout],
+  );
+
+  const handlePinCancel = useCallback(() => {
+    setPinModalOpen(false);
+    setPinModalError(null);
+  }, []);
 
   /** P3-05: fires every not-yet-fired cart line to the kitchen over the
    * branch hub — purely a LAN relay, no cloud call at all, since there is
@@ -330,8 +399,15 @@ export function PosScreen(): ReactElement {
           rush={rushNextFire}
           onRushChange={setRushNextFire}
           hubConnected={hubConnected}
+          discountSettings={discountSettings}
+          discount={discount}
+          onApplyDiscount={setDiscount}
         />
       </div>
+
+      {pinModalOpen && (
+        <ManagerPinModal title="Approve discount" error={pinModalError} submitting={pinModalSubmitting} onSubmit={handlePinSubmit} onCancel={handlePinCancel} />
+      )}
 
       {modifierPicker && (
         <ModifierPicker

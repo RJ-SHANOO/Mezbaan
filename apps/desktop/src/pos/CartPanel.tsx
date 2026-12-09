@@ -1,6 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useRef, type ReactElement } from "react";
-import type { OfflineInvoice } from "../shared/offline-sale-client.js";
+import { useRef, useState, type ReactElement } from "react";
+import { fromMajorUnits } from "@mezbaan/domain";
+import type { DiscountSettings, OfflineInvoice } from "../shared/offline-sale-client.js";
 import { cartTotal, lineTotal, type CartLine } from "./cart.js";
 import { formatMoney, formatPrice } from "./format-price.js";
 
@@ -8,6 +9,15 @@ import { formatMoney, formatPrice } from "./format-price.js";
  * since completing a sale needs cartLines plus a stable idempotency key
  * across retries, neither of which belongs to this presentational panel. */
 export type CheckoutStatus = { kind: "idle" } | { kind: "checkingOut" } | { kind: "success"; invoice: OfflineInvoice } | { kind: "error"; message: string };
+
+/** P1-13: a bill-level discount the cashier has chosen but not yet
+ * submitted — exactly one of `percentBasisPoints`/`amountMinor`, same
+ * shape `completeOfflineSale`'s own `discount` argument expects. */
+export interface AppliedDiscount {
+  percentBasisPoints?: number;
+  amountMinor?: string;
+  reasonCode: string;
+}
 
 interface CartPanelProps {
   lines: CartLine[];
@@ -21,6 +31,12 @@ interface CartPanelProps {
   rush: boolean;
   onRushChange: (rush: boolean) => void;
   hubConnected: boolean;
+  /** P1-13: `null` while still loading (or if sync has never run) — the
+   * discount button stays disabled until reason codes are available,
+   * since a discount can't be applied without picking one. */
+  discountSettings: DiscountSettings | null;
+  discount: AppliedDiscount | null;
+  onApplyDiscount: (discount: AppliedDiscount | null) => void;
 }
 
 /** Below this, every line renders directly (P2-12's original, unchanged) —
@@ -60,6 +76,108 @@ function CartLineRow({ line, onRemove, fired }: { line: CartLine; onRemove: (lin
   );
 }
 
+/** P1-13: the discount entry form — a small, self-contained toggle rather
+ * than a modal, since (unlike manager-PIN approval) nothing about picking
+ * a reason code or a percentage needs its own overlay. Commits nothing
+ * until "Apply" — `onApplyDiscount(null)` on "Remove" is a plain, always-
+ * allowed local-state clear (no server/Rust call), mirroring
+ * DiscountsService's own removeBillDiscount being a separate, simpler
+ * action from applying one. */
+function DiscountControl({
+  discountSettings,
+  discount,
+  onApplyDiscount,
+  currency,
+}: {
+  discountSettings: DiscountSettings | null;
+  discount: AppliedDiscount | null;
+  onApplyDiscount: (discount: AppliedDiscount | null) => void;
+  currency: string;
+}): ReactElement | null {
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<"percent" | "fixed">("percent");
+  const [value, setValue] = useState("");
+  const [reasonCode, setReasonCode] = useState("");
+
+  if (!discountSettings) return null;
+
+  if (discount) {
+    const label = discount.percentBasisPoints !== undefined ? `${(discount.percentBasisPoints / 100).toFixed(2)}%` : formatPrice(discount.amountMinor ?? null, currency);
+    return (
+      <div className="flex items-center justify-between text-xs text-slate-600">
+        <span>Discount: {label}</span>
+        <button type="button" onClick={() => onApplyDiscount(null)} className="text-red-500 hover:underline">
+          Remove
+        </button>
+      </div>
+    );
+  }
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="text-left text-xs text-brand-purple hover:underline" disabled={discountSettings.reasonCodes.length === 0}>
+        {discountSettings.reasonCodes.length === 0 ? "No discount reason codes configured" : "+ Add discount"}
+      </button>
+    );
+  }
+
+  function handleApply(): void {
+    if (!reasonCode || value.trim().length === 0) return;
+    if (kind === "percent") {
+      const percent = Number(value);
+      if (!Number.isFinite(percent) || percent <= 0 || percent > 100) return;
+      onApplyDiscount({ percentBasisPoints: Math.round(percent * 100), reasonCode });
+    } else {
+      let amountMinor: string;
+      try {
+        amountMinor = fromMajorUnits(value, currency).amountMinor.toString();
+      } catch {
+        return;
+      }
+      if (BigInt(amountMinor) <= 0n) return;
+      onApplyDiscount({ amountMinor, reasonCode });
+    }
+    setOpen(false);
+    setValue("");
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-slate-200 p-2">
+      <div className="flex gap-2 text-xs">
+        <label className="flex items-center gap-1">
+          <input type="radio" checked={kind === "percent"} onChange={() => setKind("percent")} /> %
+        </label>
+        <label className="flex items-center gap-1">
+          <input type="radio" checked={kind === "fixed"} onChange={() => setKind("fixed")} /> Amount
+        </label>
+      </div>
+      <input
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        placeholder={kind === "percent" ? "e.g. 10" : "e.g. 5.00"}
+        inputMode="decimal"
+        className="rounded border border-slate-300 px-2 py-1 text-sm"
+      />
+      <select value={reasonCode} onChange={(event) => setReasonCode(event.target.value)} className="rounded border border-slate-300 px-2 py-1 text-sm">
+        <option value="">Select a reason…</option>
+        {discountSettings.reasonCodes.map((code) => (
+          <option key={code.code} value={code.code}>
+            {code.label}
+          </option>
+        ))}
+      </select>
+      <div className="flex gap-2">
+        <button type="button" onClick={handleApply} className="flex-1 rounded bg-brand-purple px-2 py-1 text-xs font-semibold text-white">
+          Apply
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="text-xs text-slate-500 hover:underline">
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** P2-12: the running cart — line items with their modifiers and a total,
  * computed through packages/domain (rule 5), never by hand.
  *
@@ -67,7 +185,20 @@ function CartLineRow({ line, onRemove, fired }: { line: CartLine; onRemove: (lin
  * mounted via `@tanstack/react-virtual`, measuring each line's real
  * rendered height (`measureElement`) rather than assuming a fixed one —
  * a line's height varies with how many modifiers it carries. */
-export function CartPanel({ lines, onRemove, onCheckout, checkoutStatus, firedLineIds, onFireToKitchen, rush, onRushChange, hubConnected }: CartPanelProps): ReactElement {
+export function CartPanel({
+  lines,
+  onRemove,
+  onCheckout,
+  checkoutStatus,
+  firedLineIds,
+  onFireToKitchen,
+  rush,
+  onRushChange,
+  hubConnected,
+  discountSettings,
+  discount,
+  onApplyDiscount,
+}: CartPanelProps): ReactElement {
   const total = cartTotal(lines);
   const hasUnfiredLines = lines.some((line) => !firedLineIds.has(line.lineId));
   const scrollRef = useRef<HTMLUListElement>(null);
@@ -120,6 +251,7 @@ export function CartPanel({ lines, onRemove, onCheckout, checkoutStatus, firedLi
         <span>Total</span>
         <span>{total ? formatMoney(total) : "—"}</span>
       </div>
+      {total && <DiscountControl discountSettings={discountSettings} discount={discount} onApplyDiscount={onApplyDiscount} currency={total.currency} />}
       <label className="flex items-center gap-2 text-xs text-slate-600">
         <input type="checkbox" checked={rush} onChange={(event) => onRushChange(event.target.checked)} />
         Mark as rush

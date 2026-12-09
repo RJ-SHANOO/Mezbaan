@@ -75,6 +75,8 @@ const MIGRATIONS: &[Migration] = &[
     Migration { version: 10, name: "menu_search_indexes", sql: include_str!("../migrations/0010_menu_search_indexes.sql") },
     Migration { version: 11, name: "tax_config_cache", sql: include_str!("../migrations/0011_tax_config_cache.sql") },
     Migration { version: 12, name: "offline_sales", sql: include_str!("../migrations/0012_offline_sales.sql") },
+    Migration { version: 13, name: "discount_settings", sql: include_str!("../migrations/0013_discount_settings.sql") },
+    Migration { version: 14, name: "offline_invoice_discount", sql: include_str!("../migrations/0014_offline_invoice_discount.sql") },
 ];
 
 fn db_path(app_data_dir: &Path) -> PathBuf {
