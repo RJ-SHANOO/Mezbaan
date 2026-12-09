@@ -1,0 +1,339 @@
+name: mezbaan-prod
+
+# Self-hosted production infra for the stateful/heavy pieces Render can't
+# host: Postgres HA (Patroni + etcd + HAProxy, same cluster shape as
+# infra/docker-compose.yml's P4-19 dev version, hardened here with real TLS
+# and no dev-default passwords - verified: plaintext is rejected, TLS+auth
+# succeeds, on both the primary and replica endpoints), Redpanda (no auth -
+# a real attempt was made and a real compatibility bug found, see
+# README.md's dedicated section) and ClickHouse (strong password now,
+# verified; HTTPS deferred).
+#
+# Nothing here is reachable on the public internet except what explicitly
+# has a "ports:" entry below - every admin surface (Patroni's REST API,
+# HAProxy's stats page, etcd, Redpanda's admin API, ClickHouse's native
+# port) is internal-network-only by omitting a ports: mapping entirely, not
+# just firewalled, so there is no reliance on the Oracle Cloud security list
+# alone to keep them private.
+#
+# Secrets (passwords, the SYNC_SNAPSHOT private key, etc.) come from a
+# gitignored .env file - copy .env.example to .env and fill it in before
+# running `docker compose up -d`.
+
+networks:
+  prod:
+    ipam:
+      config:
+        - subnet: 10.88.0.0/24
+
+volumes:
+  etcd_data:
+  patroni_1_data:
+  patroni_2_data:
+  patroni_certs:
+  pgbouncer_certs:
+  redpanda_data:
+  clickhouse_data:
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.17
+    restart: unless-stopped
+    networks: [prod]
+    command:
+      - "etcd"
+      - "--name=etcd0"
+      - "--data-dir=/etcd-data"
+      - "--listen-client-urls=http://0.0.0.0:2379"
+      - "--advertise-client-urls=http://etcd:2379"
+      - "--listen-peer-urls=http://0.0.0.0:2380"
+      - "--initial-advertise-peer-urls=http://etcd:2380"
+      - "--initial-cluster=etcd0=http://etcd:2380"
+    volumes:
+      - etcd_data:/etcd-data
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # No ports: published - only patroni-1/patroni-2 ever need to reach this,
+    # both on the same `prod` network.
+
+  # Generates infra/oracle-vps's self-signed TLS certs once, if they don't
+  # already exist in their volumes. Two separate certs/volumes because the
+  # two consumers run as different container users (Patroni's Postgres as
+  # uid 999, PgBouncer's Alpine image as uid 70) and need different
+  # ownership - see certs-init/generate.sh.
+  patroni-certs-init:
+    image: alpine:3.20
+    networks: [prod]
+    volumes:
+      - patroni_certs:/certs
+      - ./certs-init/generate.sh:/generate.sh:ro
+    environment:
+      CERT_CN: mezbaan-postgres
+      OWNER: "0:999"
+      KEY_MODE: "640"
+    entrypoint: ["/bin/sh", "/generate.sh"]
+    restart: "no"
+
+  pgbouncer-certs-init:
+    image: alpine:3.20
+    networks: [prod]
+    volumes:
+      - pgbouncer_certs:/certs
+      - ./certs-init/generate.sh:/generate.sh:ro
+    environment:
+      CERT_CN: "${PUBLIC_HOST:-mezbaan-pgbouncer}"
+      OWNER: "70:70"
+      KEY_MODE: "600"
+    entrypoint: ["/bin/sh", "/generate.sh"]
+    restart: "no"
+
+  patroni-1:
+    build: ../patroni
+    restart: unless-stopped
+    networks: [prod]
+    depends_on:
+      etcd:
+        condition: service_healthy
+      patroni-certs-init:
+        condition: service_completed_successfully
+    environment:
+      PATRONI_SCOPE: mezbaan-ha
+      PATRONI_NAMESPACE: /service/
+      PATRONI_NAME: patroni-1
+      PATRONI_RESTAPI_CONNECT_ADDRESS: patroni-1:8008
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_REST_USER}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_REST_PASSWORD}
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: patroni-1:5432
+      PATRONI_POSTGRESQL_DATA_DIR: /var/lib/postgresql/data/patroni
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD}
+    volumes:
+      - ./patroni.yml:/patroni.yml:ro
+      - patroni_1_data:/var/lib/postgresql/data
+      - patroni_certs:/etc/patroni-certs:ro
+    command: ["/patroni.yml"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8008/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # No ports: published - HAProxy (internal, same network) is the only
+    # thing that ever needs to reach a Patroni node directly.
+
+  patroni-2:
+    build: ../patroni
+    restart: unless-stopped
+    networks: [prod]
+    depends_on:
+      etcd:
+        condition: service_healthy
+      patroni-certs-init:
+        condition: service_completed_successfully
+    environment:
+      PATRONI_SCOPE: mezbaan-ha
+      PATRONI_NAMESPACE: /service/
+      PATRONI_NAME: patroni-2
+      PATRONI_RESTAPI_CONNECT_ADDRESS: patroni-2:8008
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_REST_USER}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_REST_PASSWORD}
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: patroni-2:5432
+      PATRONI_POSTGRESQL_DATA_DIR: /var/lib/postgresql/data/patroni
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD}
+    volumes:
+      - ./patroni.yml:/patroni.yml:ro
+      - patroni_2_data:/var/lib/postgresql/data
+      - patroni_certs:/etc/patroni-certs:ro
+    command: ["/patroni.yml"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8008/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Same haproxy.cfg as the dev cluster (infra/patroni/haproxy.cfg) - its
+  # job (poll each node's Patroni REST API, forward to whichever answers
+  # /primary or /replica) doesn't change between dev and prod. What changes
+  # is that this stays internal-only here: PgBouncer is the public entry
+  # point, not HAProxy directly, so neither its data ports nor its stats
+  # page (haproxy.cfg's own `listen stats`) are published to the host.
+  haproxy-postgres:
+    image: haproxy:2.9-alpine
+    restart: unless-stopped
+    networks: [prod]
+    depends_on:
+      patroni-1:
+        condition: service_healthy
+      patroni-2:
+        condition: service_healthy
+    volumes:
+      - ../patroni/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+
+  # Patroni's own bootstrap only creates the default "postgres" database
+  # (see postgres-db-init.sh) - this creates the real "mezbaan" one that
+  # packages/db's migrate.ts (DATABASE_URL) and APP_ROLE_SQL then run
+  # against. Runs once per `docker compose up`, idempotently.
+  postgres-db-init:
+    image: postgres:16-alpine
+    networks: [prod]
+    depends_on:
+      - haproxy-postgres
+    environment:
+      POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - ./postgres-db-init.sh:/postgres-db-init.sh:ro
+    entrypoint: ["/bin/sh", "/postgres-db-init.sh"]
+    restart: "no"
+
+  # The actual public database endpoint. Terminates client TLS itself
+  # (self-signed for now - see README.md) so apps connect with
+  # `sslmode=require`; the hop from here to haproxy-postgres never leaves
+  # this VM's own Docker network.
+  pgbouncer-primary:
+    image: edoburu/pgbouncer:latest
+    restart: unless-stopped
+    networks: [prod]
+    depends_on:
+      haproxy-postgres:
+        condition: service_started
+      postgres-db-init:
+        condition: service_completed_successfully
+      pgbouncer-certs-init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: haproxy-postgres
+      DB_PORT: "5432"
+      DB_USER: ${APP_DB_USER}
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      DB_NAME: ${POSTGRES_DB}
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "1000"
+      DEFAULT_POOL_SIZE: "20"
+      AUTH_TYPE: scram-sha-256
+      CLIENT_TLS_SSLMODE: require
+      CLIENT_TLS_CERT_FILE: /etc/pgbouncer-certs/server.crt
+      CLIENT_TLS_KEY_FILE: /etc/pgbouncer-certs/server.key
+      # patroni.yml's pg_hba is hostssl-only (no plain `host` rule) - without
+      # this, PgBouncer's own backend hop to haproxy-postgres would be
+      # rejected by Patroni's final `reject` catch-all.
+      SERVER_TLS_SSLMODE: require
+    volumes:
+      - pgbouncer_certs:/etc/pgbouncer-certs:ro
+    ports:
+      - "6432:5432"
+
+  # The read-replica counterpart, for api-reports' REPORTS_READ_DATABASE_URL
+  # (P4-27) - points at HAProxy's own replica port (5433) instead of
+  # primary (5432).
+  pgbouncer-replica:
+    image: edoburu/pgbouncer:latest
+    restart: unless-stopped
+    networks: [prod]
+    depends_on:
+      haproxy-postgres:
+        condition: service_started
+      postgres-db-init:
+        condition: service_completed_successfully
+      pgbouncer-certs-init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: haproxy-postgres
+      DB_PORT: "5433"
+      DB_USER: ${APP_DB_USER}
+      DB_PASSWORD: ${APP_DB_PASSWORD}
+      DB_NAME: ${POSTGRES_DB}
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "1000"
+      DEFAULT_POOL_SIZE: "10"
+      AUTH_TYPE: scram-sha-256
+      CLIENT_TLS_SSLMODE: require
+      CLIENT_TLS_CERT_FILE: /etc/pgbouncer-certs/server.crt
+      CLIENT_TLS_KEY_FILE: /etc/pgbouncer-certs/server.key
+      SERVER_TLS_SSLMODE: require
+    volumes:
+      - pgbouncer_certs:/etc/pgbouncer-certs:ro
+    ports:
+      - "6433:5432"
+
+  # P4-16/17's broker. NOT authenticated - see README.md's "Redpanda has no
+  # auth yet" section for why: a real local run (static redpanda.yaml,
+  # `enable_sasl`/`kafka_enable_authorization`/per-listener
+  # `authentication_method: sasl`, a real SCRAM user, verified against both
+  # rpk and the actual kafkajs client this codebase uses) left every SASL
+  # handshake rejected with ILLEGAL_SASL_STATE while plain unauthenticated
+  # requests succeeded - i.e. the listener never actually engaged SASL
+  # despite every documented config knob being set. That looks like a real
+  # bug in this Redpanda version's single-node SASL path, not a config
+  # mistake; shipping a config that *looks* secured but silently isn't
+  # would be worse than being honest that it's open for now. Restrict
+  # access at the network layer (Oracle Security List) until this is
+  # revisited. `--advertise-kafka-addr`'s external half must be this VM's
+  # real public IP/hostname (PUBLIC_HOST in .env) - Kafka clients connect to
+  # the listener first, then get redirected to whatever address is
+  # advertised here, so a wrong value breaks every client, not just the
+  # first connection.
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.18
+    restart: unless-stopped
+    networks: [prod]
+    # user: root - a real local run found `rpk redpanda start` fails
+    # ("unable to chown temp config file: operation not permitted") when it
+    # has to merge the mounted redpanda.yaml with CLI flags, unless it can
+    # chown the merged temp file it writes.
+    user: "0:0"
+    command:
+      - "redpanda"
+      - "start"
+      - "--smp"
+      - "1"
+      - "--advertise-kafka-addr"
+      - "internal://redpanda:9092,external://${PUBLIC_HOST}:19092"
+    volumes:
+      # A directory mount, not a single-file mount - rpk atomically
+      # replaces redpanda.yaml via write-temp-then-rename when merging CLI
+      # flags, and renaming onto a single-file bind mount's own mountpoint
+      # hits EBUSY ("device or resource busy"), found via a real local run.
+      - ./redpanda-config:/etc/redpanda
+      - redpanda_data:/var/lib/redpanda/data
+    ports:
+      - "19092:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Admin API (9644) is deliberately NOT published regardless of the SASL
+    # finding above - it has no auth of its own either way, so keeping it
+    # internal-only is what actually keeps it from being an open
+    # cluster-admin endpoint on the public internet.
+
+  # P4-18's analytics store. Strong password now (CLICKHOUSE_PASSWORD,
+  # .env); HTTPS is a documented follow-up (README.md) - plain HTTP for now,
+  # same as the "auth now, TLS later" choice made for Redpanda.
+  clickhouse:
+    image: clickhouse/clickhouse-server:24-alpine
+    restart: unless-stopped
+    networks: [prod]
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    ports:
+      - "8123:8123"
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Native port (9000) is NOT published - @clickhouse/client (every app
+    # that talks to this) only ever speaks the HTTP interface (8123).

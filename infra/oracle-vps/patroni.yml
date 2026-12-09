@@ -1,0 +1,60 @@
+# Shared Patroni config for both production nodes - no secrets and no
+# per-node identity here. Everything that differs between patroni-1/patroni-2
+# (name, connect addresses) and everything secret (REST API, superuser and
+# replication credentials) comes from PATRONI_* environment variables set per
+# service in docker-compose.yml, sourced from a gitignored .env file - see
+# .env.example. Patroni reads every PATRONI_<SECTION>_<KEY> env var as an
+# override of the matching YAML key, so none of that needs to live here.
+#
+# TLS (hostssl-only pg_hba, ssl=on) is the one hardening piece built for
+# real in this pass; Redpanda/ClickHouse TLS is a documented follow-up - see
+# README.md.
+restapi:
+  listen: 0.0.0.0:8008
+
+etcd3:
+  hosts: etcd:2379
+
+bootstrap:
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 10
+    maximum_lag_on_failover: 1048576
+    postgresql:
+      use_pg_rewind: true
+      parameters:
+        shared_preload_libraries: pg_stat_statements
+        wal_level: replica
+        hot_standby: "on"
+        max_wal_senders: 10
+        max_replication_slots: 10
+        password_encryption: scram-sha-256
+        ssl: "on"
+        ssl_cert_file: /etc/patroni-certs/server.crt
+        ssl_key_file: /etc/patroni-certs/server.key
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+  # hostssl-only: a plain `host` (non-TLS) attempt is explicitly rejected
+  # rather than silently falling through to the next rule. Replication is
+  # further restricted to the prod Docker network's own subnet (set in
+  # docker-compose.yml's networks block) since only the other Patroni node
+  # ever needs it - it has no business being reachable from the public
+  # internet at all, TLS or not.
+  pg_hba:
+    - local all all trust
+    - hostssl replication replicator 10.88.0.0/24 scram-sha-256
+    - hostssl all all 0.0.0.0/0 scram-sha-256
+    - host all all 0.0.0.0/0 reject
+
+postgresql:
+  listen: 0.0.0.0:5432
+  data_dir: /var/lib/postgresql/data/patroni
+  parameters:
+    unix_socket_directories: "/var/run/postgresql"
+
+tags:
+  noloadbalance: false
+  clonefrom: false
+  nosync: false

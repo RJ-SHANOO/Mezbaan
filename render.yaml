@@ -1,0 +1,221 @@
+# Render Blueprint for the stateless server processes.
+#
+# This only covers what Render can actually host: the 5 Node/NestJS
+# processes (api-pos, api-admin, api-public, api-reports, worker) and the
+# apps/web static site. The stateful/heavy infra this platform already has
+# built — Postgres HA via Patroni (P4-19), Redpanda (P4-16/17), ClickHouse
+# (P4-18) — is NOT something Render can host (no multi-container clusters);
+# it runs on a self-hosted Oracle Cloud VM instead. See
+# infra/oracle-vps/README.md for that half, and
+# docs/runbooks/deployment.md for how the two sides connect.
+#
+# Each service builds from the repo root using its own per-app Dockerfile
+# (apps/<name>/Dockerfile) — see Dockerfile comments for why the monorepo is
+# kept intact in the image rather than using an isolated `pnpm deploy`.
+#
+# Every `sync: false` env var must be set by hand in the Render dashboard
+# (or `render env` CLI) per environment — these are secrets or
+# environment-specific values that do not belong in this file.
+#
+# IMPORTANT: JWT_SECRET has a dev-only fallback in every app's main.ts
+# (DEV_JWT_SECRET) if left unset. It MUST be set to a real secret before
+# this ever serves real traffic — rule 17 ("never commit secrets") and
+# general auth safety both depend on this not silently falling back.
+
+services:
+  - type: web
+    name: mezbaan-api-pos
+    runtime: docker
+    dockerfilePath: ./apps/api-pos/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_DATABASE_URL
+        sync: false
+      - key: DB_POOL_MAX
+        value: "20"
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: LOG_LEVEL
+        value: info
+      - key: SYNC_SNAPSHOT_PRIVATE_KEY_PEM
+        sync: false
+
+  - type: web
+    name: mezbaan-api-admin
+    runtime: docker
+    dockerfilePath: ./apps/api-admin/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_DATABASE_URL
+        sync: false
+      - key: DB_POOL_MAX
+        value: "15"
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: LOG_LEVEL
+        value: info
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_PUBLIC_BASE_URL
+        sync: false
+
+  - type: web
+    name: mezbaan-api-public
+    runtime: docker
+    dockerfilePath: ./apps/api-public/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_DATABASE_URL
+        sync: false
+      - key: DB_POOL_MAX
+        value: "15"
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: LOG_LEVEL
+        value: info
+
+  - type: web
+    name: mezbaan-api-reports
+    runtime: docker
+    dockerfilePath: ./apps/api-reports/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_DATABASE_URL
+        sync: false
+      - key: REPORTS_READ_DATABASE_URL
+        sync: false
+      - key: DB_POOL_MAX
+        value: "10"
+      - key: REDIS_URL
+        sync: false
+      - key: REPORTS_QUEUE_CONCURRENCY
+        value: "2"
+      - key: CLICKHOUSE_URL
+        sync: false
+      - key: CLICKHOUSE_USER
+        sync: false
+      - key: CLICKHOUSE_PASSWORD
+        sync: false
+      - key: CLICKHOUSE_DATABASE
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: LOG_LEVEL
+        value: info
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_PUBLIC_BASE_URL
+        sync: false
+
+  - type: web
+    name: mezbaan-worker
+    runtime: docker
+    dockerfilePath: ./apps/worker/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_DATABASE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_POOL_MAX
+        value: "10"
+      - key: ADMIN_DB_POOL_MAX
+        value: "5"
+      - key: REDIS_URL
+        sync: false
+      - key: KAFKA_BROKERS
+        sync: false
+      # No KAFKA_SASL_USERNAME/PASSWORD - infra/oracle-vps's Redpanda ships
+      # without auth for now (its README explains the real, found blocker).
+      # KafkaModule.forRoot does support a `sasl` option if that ever gets
+      # resolved - see apps/worker/src/app.module.ts.
+      - key: CLICKHOUSE_URL
+        sync: false
+      - key: CLICKHOUSE_USER
+        sync: false
+      - key: CLICKHOUSE_PASSWORD
+        sync: false
+      - key: CLICKHOUSE_DATABASE
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: LOG_LEVEL
+        value: info
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_PUBLIC_BASE_URL
+        sync: false
+
+staticSites:
+  - name: mezbaan-web
+    buildCommand: corepack enable && corepack prepare pnpm@12.16.1 --activate && pnpm install --frozen-lockfile && pnpm --filter @mezbaan/web build
+    staticPublishPath: apps/web/dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_API_PUBLIC_URL
+        sync: false

@@ -1,0 +1,30 @@
+redpanda:
+    data_directory: /var/lib/redpanda/data
+    node_id: 0
+    seed_servers: []
+    rpc_server:
+        address: 0.0.0.0
+        port: 33145
+    advertised_rpc_api:
+        address: redpanda
+        port: 33145
+    kafka_api:
+        - address: 0.0.0.0
+          port: 9092
+          name: internal
+        - address: 0.0.0.0
+          port: 19092
+          name: external
+    admin:
+        - address: 0.0.0.0
+          port: 9644
+    # advertised_kafka_api is deliberately NOT set here - docker-compose.yml's
+    # own `--advertise-kafka-addr` CLI flag supplies it on every boot (the
+    # external address is PUBLIC_HOST, which varies per deployment and can't
+    # be hardcoded into this file).
+    developer_mode: true
+    auto_create_topics_enabled: true
+rpk:
+    overprovisioned: true
+pandaproxy: {}
+schema_registry: {}
