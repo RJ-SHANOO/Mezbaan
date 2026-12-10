@@ -32,8 +32,9 @@ const ExpensesPage = lazy(() => import("./pages/ExpensesPage.js").then((m) => ({
 const WebsiteSettingsPage = lazy(() => import("./pages/WebsiteSettingsPage.js").then((m) => ({ default: m.WebsiteSettingsPage })));
 const RestaurantSitePage = lazy(() => import("./pages/RestaurantSitePage.js").then((m) => ({ default: m.RestaurantSitePage })));
 const QrOrderPage = lazy(() => import("./pages/QrOrderPage.js").then((m) => ({ default: m.QrOrderPage })));
+const DownloadPage = lazy(() => import("./pages/DownloadPage.js").then((m) => ({ default: m.DownloadPage })));
 
-const PUBLIC_PATHS = new Set(["/login", "/accept-invite"]);
+const PUBLIC_PATHS = new Set(["/login", "/accept-invite", "/download"]);
 
 function PageLoadingFallback(): ReactElement {
   return (
@@ -82,7 +83,9 @@ export function App(): ReactElement {
 
   return (
     <Suspense fallback={<PageLoadingFallback />}>
-      {path === "/accept-invite" ? (
+      {path === "/download" ? (
+        <DownloadPage />
+      ) : path === "/accept-invite" ? (
         <AcceptInvitePage />
       ) : !isAuthenticated ? (
         <LoginPage />
