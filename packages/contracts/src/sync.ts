@@ -105,3 +105,54 @@ export const OfflineSaleCompletedPayloadSchema = z.object({
   billDiscountAppliedMinor: MinorUnitsSchema.nullable().optional(),
 });
 export type OfflineSaleCompletedPayload = z.infer<typeof OfflineSaleCompletedPayloadSchema>;
+
+/**
+ * P1-13: a cart line voided *before* checkout — there is no persisted
+ * order/order_item for it to attach to (the offline cart is pure client
+ * state until complete_sale commits, see offline_sales.rs's own docs), so
+ * unlike a void against a real order item (VoidsService, P2-23) this has
+ * no stock effect and nothing to mark voided server-side — it exists purely
+ * so the void is recorded and attributed (rule 6), via a plain audit-log
+ * row (CartVoidSyncService). `approvedByUserId` is null when `fired` is
+ * false — a pre-fire void needs a reason but no manager approval, mirroring
+ * VoidsService.voidItem's own firedAt-only approval gate.
+ */
+export const CartLineVoidedPayloadSchema = z.object({
+  productName: z.string().min(1),
+  quantity: z.number().int().positive(),
+  fired: z.boolean(),
+  reasonCode: z.string().min(1),
+  actorUserId: z.string().uuid(),
+  approvedByUserId: z.string().uuid().nullable(),
+});
+export type CartLineVoidedPayload = z.infer<typeof CartLineVoidedPayloadSchema>;
+
+/**
+ * P1-13: a refund issued offline against an already-completed local
+ * invoice. `documentNumber`, not an invoice id, is the link to the real
+ * server-side invoice — the terminal's own `offline_invoices.id` is never
+ * shared with the server (see offline_sales.rs), but every document number
+ * this terminal mints is unique within the restaurant (rule 10) and is
+ * exactly what `OfflineSaleSyncService.process` stamps onto the resulting
+ * `invoices` row. If that sale hasn't synced yet, OfflineRefundSyncService
+ * rejects this operation (so the Rust sync client leaves it unsynced and
+ * retries later, rule 9) rather than guessing at an invoice to refund.
+ *
+ * `approvedByUserId` is required (unlike a discount's optional escalation
+ * or a void's conditional one) — mirrors RefundsService.issue's own
+ * unconditional approval requirement (P2-24: there is no own-authority
+ * tier for a refund at all). Deliberately no `itemIds`/`stockDisposition`
+ * like the online IssueRefundSchema has: the offline terminal has no local
+ * recipe/stock-ledger access to make that choice meaningfully, so this is
+ * scoped to a bare amount-based refund — a documented gap, not silently
+ * dropped (RefundsService.issue already supports this as a normal case,
+ * "omit both... has no stock effect at all").
+ */
+export const OfflineRefundIssuedPayloadSchema = z.object({
+  documentNumber: z.string().min(1),
+  amountMinor: MinorUnitsSchema,
+  reasonCode: z.string().min(1),
+  actorUserId: z.string().uuid(),
+  approvedByUserId: z.string().uuid(),
+});
+export type OfflineRefundIssuedPayload = z.infer<typeof OfflineRefundIssuedPayloadSchema>;

@@ -1,3 +1,5 @@
+mod cart_void;
+mod cart_void_commands;
 mod charges;
 mod charges_commands;
 mod db;
@@ -18,6 +20,8 @@ mod manager_pin_commands;
 mod manager_pin_offline;
 mod menu_cache;
 mod menu_commands;
+mod offline_refund_commands;
+mod offline_refunds;
 mod offline_sale_commands;
 mod offline_sales;
 mod operation_log;
@@ -31,6 +35,7 @@ mod printer_settings_commands;
 mod printer_transport;
 mod receipt_commands;
 mod receipt_template;
+mod refund_cache;
 mod secure_store;
 mod snapshot_sync;
 mod sync_client;
@@ -38,6 +43,7 @@ mod sync_status;
 mod sync_status_commands;
 mod update_commands;
 mod update_health;
+mod void_cache;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -75,10 +81,16 @@ pub fn run() {
             menu_commands::find_menu_product_by_barcode,
             menu_commands::get_modifier_groups_for_product,
             menu_commands::get_menu_sync_version,
+            menu_commands::get_restaurant_name,
             menu_commands::get_tax_config,
             charges_commands::compute_offline_charges,
             offline_sale_commands::complete_offline_sale,
             offline_sale_commands::get_discount_settings,
+            cart_void_commands::void_cart_line,
+            cart_void_commands::get_void_settings,
+            offline_refund_commands::list_offline_invoices,
+            offline_refund_commands::issue_offline_refund,
+            offline_refund_commands::get_refund_settings,
             printer_commands::print_raw_escpos,
             printer_commands::kick_cash_drawer,
             printer_commands::enqueue_print_job,

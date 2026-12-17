@@ -22,6 +22,12 @@ export const SnapshotStaffMemberSchema = z.object({
   // flow needs this to know a correct PIN actually belongs to someone
   // authorized to approve, not just someone with a PIN set at all.
   canApproveDiscount: z.boolean(),
+  // P1-13: same resolution and the same reasoning as canApproveDiscount
+  // above, for the void/refund offline approval flows
+  // (manager_pin_offline.rs's verify_pin_for_void_approval/
+  // verify_pin_for_refund_approval).
+  canApproveVoid: z.boolean(),
+  canApproveRefund: z.boolean(),
 });
 export type SnapshotStaffMember = z.infer<typeof SnapshotStaffMemberSchema>;
 
@@ -189,12 +195,46 @@ export const SnapshotDiscountSettingsSchema = z.object({
 });
 export type SnapshotDiscountSettings = z.infer<typeof SnapshotDiscountSettingsSchema>;
 
+/**
+ * P1-13 (offline half): this restaurant's void and refund reason codes —
+ * same "only active codes are worth offering offline" reasoning as
+ * SnapshotDiscountSettingsSchema above. Neither carries an own-authority
+ * limit: a void only needs approval once the item's already been fired
+ * (manager_pin_offline.rs decides that from local fired-state, not from a
+ * synced threshold), and a refund always needs approval — there's no
+ * "limit" concept for either, unlike a discount's.
+ */
+export const SnapshotVoidReasonCodeSchema = z.object({
+  code: z.string(),
+  label: z.string(),
+});
+export type SnapshotVoidReasonCode = z.infer<typeof SnapshotVoidReasonCodeSchema>;
+
+export const SnapshotVoidSettingsSchema = z.object({
+  reasonCodes: z.array(SnapshotVoidReasonCodeSchema),
+});
+export type SnapshotVoidSettings = z.infer<typeof SnapshotVoidSettingsSchema>;
+
+export const SnapshotRefundReasonCodeSchema = z.object({
+  code: z.string(),
+  label: z.string(),
+});
+export type SnapshotRefundReasonCode = z.infer<typeof SnapshotRefundReasonCodeSchema>;
+
+export const SnapshotRefundSettingsSchema = z.object({
+  reasonCodes: z.array(SnapshotRefundReasonCodeSchema),
+});
+export type SnapshotRefundSettings = z.infer<typeof SnapshotRefundSettingsSchema>;
+
 export const SnapshotContentSchema = z.object({
   restaurantId: z.string().uuid(),
+  restaurantName: z.string(),
   branches: z.array(SnapshotBranchSchema),
   staff: z.array(SnapshotStaffMemberSchema),
   menu: SnapshotMenuSchema,
   discountSettings: SnapshotDiscountSettingsSchema,
+  voidSettings: SnapshotVoidSettingsSchema,
+  refundSettings: SnapshotRefundSettingsSchema,
 });
 export type SnapshotContent = z.infer<typeof SnapshotContentSchema>;
 

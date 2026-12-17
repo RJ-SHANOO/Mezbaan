@@ -15,11 +15,18 @@ const LAST_ATTEMPT_ONLINE_KEY: &str = "sync_last_attempt_online";
 /// here (not alongside the menu cache itself) so it survives a PosScreen
 /// remount or error-boundary reset without depending on menu_cache.rs at all.
 const MENU_SNAPSHOT_VERSION_KEY: &str = "menu_snapshot_version";
+/// The restaurant's own display name, carried in every signed snapshot
+/// (SyncSnapshotService.loadContent) — stored here as a third scalar for the
+/// same reason MENU_SNAPSHOT_VERSION_KEY is: the POS screen's header shows it
+/// immediately on mount, with no network call, same as every other
+/// local-cache read in this app.
+const RESTAURANT_NAME_KEY: &str = "restaurant_name";
 
 #[derive(Debug)]
 pub enum SyncStatusError {
     Db(rusqlite::Error),
     OperationLog(operation_log::OperationLogError),
+    Parse(String),
 }
 
 impl fmt::Display for SyncStatusError {
@@ -27,6 +34,7 @@ impl fmt::Display for SyncStatusError {
         match self {
             SyncStatusError::Db(e) => write!(f, "sync status storage error: {e}"),
             SyncStatusError::OperationLog(e) => write!(f, "sync status: {e}"),
+            SyncStatusError::Parse(detail) => write!(f, "sync status: couldn't parse snapshot content: {detail}"),
         }
     }
 }
@@ -84,6 +92,28 @@ pub fn get_menu_sync_version(conn: &Connection) -> Result<Option<String>, SyncSt
         .query_row("SELECT value FROM app_metadata WHERE key = ?1", [MENU_SNAPSHOT_VERSION_KEY], |row| row.get(0))
         .optional()?;
     Ok(version)
+}
+
+#[derive(serde::Deserialize)]
+struct RestaurantNameSnapshot {
+    #[serde(rename = "restaurantName")]
+    restaurant_name: String,
+}
+
+/// Same "parse only the one field this module owns out of the full signed
+/// content_json" shape menu_cache::ingest_snapshot/manager_pin_offline::
+/// ingest_snapshot already use — called by menu_commands::sync_menu
+/// alongside those.
+pub fn ingest_restaurant_name(conn: &Connection, content_json: &str) -> Result<(), SyncStatusError> {
+    let content: RestaurantNameSnapshot = serde_json::from_str(content_json).map_err(|e| SyncStatusError::Parse(e.to_string()))?;
+    set_metadata(conn, RESTAURANT_NAME_KEY, &content.restaurant_name)
+}
+
+pub fn get_restaurant_name(conn: &Connection) -> Result<Option<String>, SyncStatusError> {
+    let name = conn
+        .query_row("SELECT value FROM app_metadata WHERE key = ?1", [RESTAURANT_NAME_KEY], |row| row.get(0))
+        .optional()?;
+    Ok(name)
 }
 
 fn set_metadata(conn: &Connection, key: &str, value: &str) -> Result<(), SyncStatusError> {

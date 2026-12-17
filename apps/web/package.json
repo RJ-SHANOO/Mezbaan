@@ -15,6 +15,7 @@
     "@mezbaan/contracts": "workspace:*",
     "@mezbaan/domain": "workspace:*",
     "@tanstack/react-query": "^5.90.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "zod": "^4.6.7",

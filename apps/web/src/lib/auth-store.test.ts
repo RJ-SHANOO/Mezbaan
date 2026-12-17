@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore, type Session } from "./auth-store.js";
 import { queryClient } from "./query-client.js";
 
-const SESSION_A: Session = { accessToken: "token-a", refreshToken: "refresh-a", restaurantSlug: "restaurant-a" };
-const SESSION_B: Session = { accessToken: "token-b", refreshToken: "refresh-b", restaurantSlug: "restaurant-b" };
+const SESSION_A: Session = { accessToken: "token-a", refreshToken: "refresh-a", restaurantSlug: "restaurant-a", isSuperAdmin: false };
+const SESSION_B: Session = { accessToken: "token-b", refreshToken: "refresh-b", restaurantSlug: "restaurant-b", isSuperAdmin: false };
 
 beforeEach(() => {
   localStorage.clear();

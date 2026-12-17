@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useRef, useState, type ReactElement } from "react";
 import { fromMajorUnits } from "@mezbaan/domain";
 import type { DiscountSettings, OfflineInvoice } from "../shared/offline-sale-client.js";
+import type { VoidSettings } from "../shared/void-refund-client.js";
 import { cartTotal, lineTotal, type CartLine } from "./cart.js";
 import { formatMoney, formatPrice } from "./format-price.js";
 
@@ -21,7 +22,14 @@ export interface AppliedDiscount {
 
 interface CartPanelProps {
   lines: CartLine[];
-  onRemove: (lineId: string) => void;
+  /** P1-13: replaces the old bare "Remove" — every removal is now a void,
+   * recorded with a reason code (rule 6), with a manager's approval
+   * required only once the line has already been fired (see
+   * PosScreen's own handling). `null` while void reason codes haven't
+   * synced yet, same "disable until settings are known" convention as
+   * `discountSettings`. */
+  voidSettings: VoidSettings | null;
+  onVoidLine: (lineId: string, reasonCode: string) => void;
   onCheckout: () => void;
   checkoutStatus: CheckoutStatus;
   /** P3-05: offline fire-to-kitchen, relayed over the branch hub — see
@@ -46,7 +54,61 @@ interface CartPanelProps {
 const VIRTUALIZE_THRESHOLD = 40;
 const ESTIMATED_LINE_HEIGHT_PX = 72;
 
-function CartLineContent({ line, onRemove, fired }: { line: CartLine; onRemove: (lineId: string) => void; fired: boolean }): ReactElement {
+/** P1-13: replaces the old bare "Remove" button — a line can't be voided
+ * without picking a reason code first (rule 6), same small-inline-toggle
+ * shape as DiscountControl rather than a full modal (the manager-PIN step,
+ * when one's needed, is the caller's own ManagerPinModal, opened once this
+ * calls back with a reason code). */
+function VoidLineControl({ voidSettings, onVoid, lineName }: { voidSettings: VoidSettings | null; onVoid: (reasonCode: string) => void; lineName: string }): ReactElement | null {
+  const [open, setOpen] = useState(false);
+  const [reasonCode, setReasonCode] = useState("");
+
+  if (!voidSettings) return null;
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={`Void ${lineName}`}
+        disabled={voidSettings.reasonCodes.length === 0}
+        className="text-xs text-red-500 hover:underline disabled:opacity-50"
+      >
+        Void
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-1">
+      <select value={reasonCode} onChange={(event) => setReasonCode(event.target.value)} className="rounded border border-slate-300 px-1 py-0.5 text-xs" autoFocus>
+        <option value="">Reason…</option>
+        {voidSettings.reasonCodes.map((code) => (
+          <option key={code.code} value={code.code}>
+            {code.label}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        disabled={!reasonCode}
+        onClick={() => {
+          onVoid(reasonCode);
+          setOpen(false);
+          setReasonCode("");
+        }}
+        className="text-xs font-semibold text-red-500 hover:underline disabled:opacity-50"
+      >
+        Confirm
+      </button>
+      <button type="button" onClick={() => setOpen(false)} className="text-xs text-slate-400 hover:underline">
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+function CartLineContent({ line, voidSettings, onVoidLine, fired }: { line: CartLine; voidSettings: VoidSettings | null; onVoidLine: (reasonCode: string) => void; fired: boolean }): ReactElement {
   return (
     <>
       <div className="flex items-start justify-between gap-2">
@@ -54,9 +116,7 @@ function CartLineContent({ line, onRemove, fired }: { line: CartLine; onRemove: 
           {line.quantity}× {line.name}
           {fired && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-700">Fired</span>}
         </span>
-        <button type="button" onClick={() => onRemove(line.lineId)} aria-label={`Remove ${line.name} from cart`} className="text-xs text-red-500 hover:underline">
-          Remove
-        </button>
+        <VoidLineControl voidSettings={voidSettings} onVoid={onVoidLine} lineName={line.name} />
       </div>
       {line.modifiers.map((modifier) => (
         <span key={modifier.modifierOptionId} className="pl-3 text-xs text-slate-500">
@@ -68,10 +128,10 @@ function CartLineContent({ line, onRemove, fired }: { line: CartLine; onRemove: 
   );
 }
 
-function CartLineRow({ line, onRemove, fired }: { line: CartLine; onRemove: (lineId: string) => void; fired: boolean }): ReactElement {
+function CartLineRow({ line, voidSettings, onVoidLine, fired }: { line: CartLine; voidSettings: VoidSettings | null; onVoidLine: (reasonCode: string) => void; fired: boolean }): ReactElement {
   return (
     <li role="listitem" className="flex flex-col gap-1 border-b border-slate-100 pb-2">
-      <CartLineContent line={line} onRemove={onRemove} fired={fired} />
+      <CartLineContent line={line} voidSettings={voidSettings} onVoidLine={onVoidLine} fired={fired} />
     </li>
   );
 }
@@ -187,7 +247,8 @@ function DiscountControl({
  * a line's height varies with how many modifiers it carries. */
 export function CartPanel({
   lines,
-  onRemove,
+  voidSettings,
+  onVoidLine,
   onCheckout,
   checkoutStatus,
   firedLineIds,
@@ -235,7 +296,7 @@ export function CartPanel({
                 className="flex flex-col gap-1 border-b border-slate-100 pb-2"
                 style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}
               >
-                <CartLineContent line={line} onRemove={onRemove} fired={firedLineIds.has(line.lineId)} />
+                <CartLineContent line={line} voidSettings={voidSettings} onVoidLine={(reasonCode) => onVoidLine(line.lineId, reasonCode)} fired={firedLineIds.has(line.lineId)} />
               </li>
             );
           })}
@@ -243,7 +304,7 @@ export function CartPanel({
       ) : (
         <ul className="flex flex-col gap-2" role="list">
           {lines.map((line) => (
-            <CartLineRow key={line.lineId} line={line} onRemove={onRemove} fired={firedLineIds.has(line.lineId)} />
+            <CartLineRow key={line.lineId} line={line} voidSettings={voidSettings} onVoidLine={(reasonCode) => onVoidLine(line.lineId, reasonCode)} fired={firedLineIds.has(line.lineId)} />
           ))}
         </ul>
       )}

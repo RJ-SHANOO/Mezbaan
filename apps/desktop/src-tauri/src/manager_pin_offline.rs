@@ -67,6 +67,12 @@ struct SnapshotStaffMember {
     /// authorized to approve, not just someone with a PIN set at all.
     #[serde(rename = "canApproveDiscount", default)]
     can_approve_discount: bool,
+    /// P1-13: same reasoning as can_approve_discount above, for the
+    /// void/refund offline approval flows.
+    #[serde(rename = "canApproveVoid", default)]
+    can_approve_void: bool,
+    #[serde(rename = "canApproveRefund", default)]
+    can_approve_refund: bool,
 }
 
 #[derive(Deserialize)]
@@ -84,8 +90,8 @@ pub fn ingest_snapshot(conn: &mut Connection, version: &str, content_json: &str)
     tx.execute("DELETE FROM offline_staff", [])?;
     for member in &content.staff {
         tx.execute(
-            "INSERT INTO offline_staff (user_id, display_name, email, role_key, branch_id, status, pin_hash, snapshot_version, can_approve_discount)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO offline_staff (user_id, display_name, email, role_key, branch_id, status, pin_hash, snapshot_version, can_approve_discount, can_approve_void, can_approve_refund)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             (
                 &member.id,
                 &member.display_name,
@@ -96,6 +102,8 @@ pub fn ingest_snapshot(conn: &mut Connection, version: &str, content_json: &str)
                 &member.pin_hash,
                 version,
                 member.can_approve_discount as i64,
+                member.can_approve_void as i64,
+                member.can_approve_refund as i64,
             ),
         )?;
     }
@@ -163,6 +171,35 @@ pub fn verify_pin_for_discount_approval(conn: &Connection, user_id: &str, pin: &
         return Ok(outcome);
     }
     let can_approve: i64 = conn.query_row("SELECT can_approve_discount FROM offline_staff WHERE user_id = ?1", [user_id], |row| row.get(0))?;
+    if can_approve != 0 {
+        Ok(PinVerifyOutcome::Approved)
+    } else {
+        Ok(PinVerifyOutcome::Denied)
+    }
+}
+
+/// P1-13: `verify_pin_for_discount_approval`'s own counterpart for a void —
+/// same reasoning, checked against `can_approve_void` instead.
+pub fn verify_pin_for_void_approval(conn: &Connection, user_id: &str, pin: &str) -> Result<PinVerifyOutcome, OfflinePinError> {
+    let outcome = verify_pin(conn, user_id, pin)?;
+    if outcome != PinVerifyOutcome::Approved {
+        return Ok(outcome);
+    }
+    let can_approve: i64 = conn.query_row("SELECT can_approve_void FROM offline_staff WHERE user_id = ?1", [user_id], |row| row.get(0))?;
+    if can_approve != 0 {
+        Ok(PinVerifyOutcome::Approved)
+    } else {
+        Ok(PinVerifyOutcome::Denied)
+    }
+}
+
+/// Same reasoning again, for a refund — checked against `can_approve_refund`.
+pub fn verify_pin_for_refund_approval(conn: &Connection, user_id: &str, pin: &str) -> Result<PinVerifyOutcome, OfflinePinError> {
+    let outcome = verify_pin(conn, user_id, pin)?;
+    if outcome != PinVerifyOutcome::Approved {
+        return Ok(outcome);
+    }
+    let can_approve: i64 = conn.query_row("SELECT can_approve_refund FROM offline_staff WHERE user_id = ?1", [user_id], |row| row.get(0))?;
     if can_approve != 0 {
         Ok(PinVerifyOutcome::Approved)
     } else {
@@ -270,6 +307,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(include_str!("../migrations/0003_manager_pin_offline.sql")).unwrap();
         conn.execute_batch(include_str!("../migrations/0013_discount_settings.sql")).unwrap();
+        conn.execute_batch(include_str!("../migrations/0015_void_refund_settings.sql")).unwrap();
         conn
     }
 

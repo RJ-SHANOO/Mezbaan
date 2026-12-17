@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactElement } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Branch, Category, ModifierGroup, ModifierOption, OrderType, PriceList, PriceListItem, Product, ProductModifierGroup, ProductVariant } from "@mezbaan/contracts";
 import { minorUnitExponent } from "@mezbaan/domain";
-import { apiRequest, ApiError } from "../lib/api-client.js";
+import { apiRequest, uploadImage, ApiError } from "../lib/api-client.js";
 import { useAuthStore } from "../lib/auth-store.js";
 import { AppShell } from "../components/AppShell.js";
 import { Card } from "../components/Card.js";
@@ -21,6 +21,58 @@ function ErrorNote({ error }: { error: unknown }): ReactElement | null {
 function StatusBadge({ status }: { status: string }): ReactElement {
   const tone = status === "active" || status === "published" ? "bg-brand-green/10 text-brand-green" : status === "draft" ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-500";
   return <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone}`}>{status}</span>;
+}
+
+/** P2-44: uploads straight to POST /images on file select, then hands the
+ * caller back the real URL to include in its own create/update body — the
+ * same two-step "upload, then PATCH the URL in" flow every entity with an
+ * imageUrl already supports server-side (products, categories, receipt
+ * settings), just never had a screen drive it until now. A thumbnail shows
+ * whatever's currently set, same fallback-to-initial shape the POS screen's
+ * own ProductGrid uses when there's no image yet. */
+function ImageUploadField({ token, name, imageUrl, onChange }: { token: string | null; name: string; imageUrl: string | null; onChange: (url: string | null) => void }): ReactElement {
+  const [error, setError] = useState<string | null>(null);
+  const uploadMutation = useMutation({
+    mutationFn: (file: File) => uploadImage(file, token),
+    onSuccess: (result) => {
+      setError(null);
+      onChange(result.url);
+    },
+    onError: (err: unknown) => setError(err instanceof ApiError ? err.message : "Couldn't upload that image."),
+  });
+
+  return (
+    <div className="space-y-1">
+      <span className="block text-sm font-medium text-slate-700">Photo</span>
+      <div className="flex items-center gap-2">
+        {imageUrl ? (
+          <img src={imageUrl} alt="" className="h-10 w-10 rounded-md object-cover ring-1 ring-slate-200" />
+        ) : (
+          <div className="flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-sm font-semibold text-slate-400">{name.charAt(0).toUpperCase() || "?"}</div>
+        )}
+        <label className="cursor-pointer text-xs font-medium text-brand-purple hover:underline">
+          {uploadMutation.isPending ? "Uploading…" : imageUrl ? "Replace" : "Upload"}
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            disabled={uploadMutation.isPending}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) uploadMutation.mutate(file);
+            }}
+          />
+        </label>
+        {imageUrl && (
+          <button type="button" onClick={() => onChange(null)} className="text-xs text-slate-400 hover:text-brand-red hover:underline">
+            Remove
+          </button>
+        )}
+      </div>
+      {error && <p className="text-xs text-brand-red">{error}</p>}
+    </div>
+  );
 }
 
 /** unitPriceMinor travels as a decimal-string over the wire (see
@@ -128,8 +180,9 @@ interface ProductFormState {
   name: string;
   categoryId: string;
   sku: string;
+  imageUrl: string | null;
 }
-const EMPTY_PRODUCT_FORM: ProductFormState = { name: "", categoryId: "", sku: "" };
+const EMPTY_PRODUCT_FORM: ProductFormState = { name: "", categoryId: "", sku: "", imageUrl: null };
 
 function ProductsSection({ token, categories }: { token: string | null; categories: Category[] }): ReactElement {
   const queryClient = useQueryClient();
@@ -148,14 +201,14 @@ function ProductsSection({ token, categories }: { token: string | null; categori
   }
 
   const createMutation = useMutation({
-    mutationFn: () => apiRequest<Product>("/products", { method: "POST", body: toBody(form), token }),
+    mutationFn: () => apiRequest<Product>("/products", { method: "POST", body: { ...toBody(form), imageUrl: form.imageUrl || undefined }, token }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["products"] });
       setForm(EMPTY_PRODUCT_FORM);
     },
   });
   const updateMutation = useMutation({
-    mutationFn: (id: string) => apiRequest<Product>(`/products/${id}`, { method: "PATCH", body: toBody(editForm), token }),
+    mutationFn: (id: string) => apiRequest<Product>(`/products/${id}`, { method: "PATCH", body: { ...toBody(editForm), imageUrl: editForm.imageUrl }, token }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["products"] });
       setEditingId(null);
@@ -196,6 +249,7 @@ function ProductsSection({ token, categories }: { token: string | null; categori
           <span className="block text-sm font-medium text-slate-700">SKU</span>
           <input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} className={inputClass} />
         </label>
+        <ImageUploadField token={token} name={form.name} imageUrl={form.imageUrl} onChange={(imageUrl) => setForm({ ...form, imageUrl })} />
         <button type="submit" disabled={createMutation.isPending || categories.length === 0} className={primaryButtonClass}>
           {createMutation.isPending ? "Adding…" : "Add product"}
         </button>
@@ -219,6 +273,7 @@ function ProductsSection({ token, categories }: { token: string | null; categori
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+              <th className="py-2 pr-4">Image</th>
               <th className="py-2 pr-4">Name</th>
               <th className="py-2 pr-4">Category</th>
               <th className="py-2 pr-4">SKU</th>
@@ -230,6 +285,9 @@ function ProductsSection({ token, categories }: { token: string | null; categori
             {(productsQuery.data ?? []).map((product) =>
               editingId === product.id ? (
                 <tr key={product.id}>
+                  <td className="py-2 pr-4">
+                    <ImageUploadField token={token} name={editForm.name} imageUrl={editForm.imageUrl} onChange={(imageUrl) => setEditForm({ ...editForm, imageUrl })} />
+                  </td>
                   <td className="py-2 pr-4">
                     <input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} className={`${inputClass} w-full`} />
                   </td>
@@ -256,6 +314,13 @@ function ProductsSection({ token, categories }: { token: string | null; categori
                 </tr>
               ) : (
                 <tr key={product.id}>
+                  <td className="py-2 pr-4">
+                    {product.imageUrl ? (
+                      <img src={product.imageUrl} alt="" className="h-10 w-10 rounded-md object-cover ring-1 ring-slate-200" />
+                    ) : (
+                      <div className="flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-sm font-semibold text-slate-400">{product.name.charAt(0).toUpperCase()}</div>
+                    )}
+                  </td>
                   <td className="py-2 pr-4 font-medium text-slate-900">{product.name}</td>
                   <td className="py-2 pr-4 text-slate-600">{categoryName(product.categoryId)}</td>
                   <td className="py-2 pr-4 text-slate-600">{product.sku ?? "—"}</td>
@@ -267,7 +332,7 @@ function ProductsSection({ token, categories }: { token: string | null; categori
                       type="button"
                       onClick={() => {
                         setEditingId(product.id);
-                        setEditForm({ name: product.name, categoryId: product.categoryId, sku: product.sku ?? "" });
+                        setEditForm({ name: product.name, categoryId: product.categoryId, sku: product.sku ?? "", imageUrl: product.imageUrl });
                       }}
                       className={secondaryButtonClass}
                     >

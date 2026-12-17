@@ -9,9 +9,11 @@ use crate::device_token::DEVICE_TOKEN_ACCOUNT;
 use crate::discount_cache;
 use crate::manager_pin_offline;
 use crate::menu_cache::{self, MenuCategory, MenuProduct, ModifierGroupWithOptions, TaxConfig};
+use crate::refund_cache;
 use crate::secure_store;
 use crate::snapshot_sync;
 use crate::sync_status;
+use crate::void_cache;
 use tauri::State;
 
 #[tauri::command]
@@ -29,6 +31,9 @@ pub fn sync_menu(db_state: State<DbState>, api_base_url: String, public_key_pem:
     manager_pin_offline::ingest_snapshot(conn, &snapshot.version, &snapshot.content_json).map_err(|e| e.to_string())?;
     menu_cache::ingest_snapshot(conn, &snapshot.content_json).map_err(|e| e.to_string())?;
     discount_cache::ingest_snapshot(conn, &snapshot.content_json).map_err(|e| e.to_string())?;
+    void_cache::ingest_snapshot(conn, &snapshot.content_json).map_err(|e| e.to_string())?;
+    refund_cache::ingest_snapshot(conn, &snapshot.content_json).map_err(|e| e.to_string())?;
+    sync_status::ingest_restaurant_name(conn, &snapshot.content_json).map_err(|e| e.to_string())?;
     // P2-17: persisted so get_menu_sync_version reflects it immediately on every
     // later read, including after this terminal restarts.
     sync_status::record_menu_sync_version(conn, &snapshot.version).map_err(|e| e.to_string())?;
@@ -45,6 +50,16 @@ pub fn get_menu_sync_version(db_state: State<DbState>) -> Result<Option<String>,
     let guard = db_state.0.lock().map_err(|e| e.to_string())?;
     let conn = guard.as_ref().ok_or_else(|| "local database unavailable".to_string())?;
     sync_status::get_menu_sync_version(conn).map_err(|e| e.to_string())
+}
+
+/// The restaurant's own display name, read straight from local storage —
+/// same "no network call, available immediately on mount" shape as
+/// get_menu_sync_version. `None` means no snapshot has ever synced yet.
+#[tauri::command]
+pub fn get_restaurant_name(db_state: State<DbState>) -> Result<Option<String>, String> {
+    let guard = db_state.0.lock().map_err(|e| e.to_string())?;
+    let conn = guard.as_ref().ok_or_else(|| "local database unavailable".to_string())?;
+    sync_status::get_restaurant_name(conn).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -102,6 +102,14 @@ export function getMenuSyncVersion(): Promise<string | null> {
   return invoke<string | null>("get_menu_sync_version");
 }
 
+/** The restaurant's own display name, carried in every signed snapshot and
+ * cached locally (sync_status.rs) — same "no network call, available
+ * immediately on mount" shape as getMenuSyncVersion. `null` means no
+ * snapshot has ever synced on this terminal yet. */
+export function getRestaurantName(): Promise<string | null> {
+  return invoke<string | null>("get_restaurant_name");
+}
+
 /** P2-45: null means this order type was never synced (e.g. a restaurant
  * hasn't configured any tax rules at all), not an error. */
 export function getTaxConfig(orderType: string): Promise<TaxConfig | null> {

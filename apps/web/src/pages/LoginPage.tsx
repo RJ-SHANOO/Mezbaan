@@ -21,7 +21,7 @@ export function LoginPage(): ReactElement {
         method: "POST",
         body: { restaurantSlug, email, password },
       });
-      setSession({ accessToken: response.accessToken, refreshToken: response.refreshToken, restaurantSlug });
+      setSession({ accessToken: response.accessToken, refreshToken: response.refreshToken, restaurantSlug, isSuperAdmin: false });
       navigate("/branches");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
@@ -78,6 +78,20 @@ export function LoginPage(): ReactElement {
         >
           {isSubmitting ? "Signing in…" : "Sign in"}
         </button>
+
+        <p className="text-center text-xs text-slate-500">
+          New restaurant?{" "}
+          <button type="button" onClick={() => navigate("/signup")} className="text-brand-purple hover:underline">
+            Create an account
+          </button>
+        </p>
+
+        <p className="text-center text-xs text-slate-400">
+          Platform admin?{" "}
+          <button type="button" onClick={() => navigate("/super-admin-login")} className="text-brand-purple hover:underline">
+            Sign in here
+          </button>
+        </p>
       </form>
     </div>
   );

@@ -72,7 +72,7 @@ describe("App — lazy-loaded routing", () => {
 
   it("renders the lazily-loaded StaffPage when authenticated on /staff", async () => {
     act(() => {
-      useAuthStore.getState().setSession({ accessToken: "a", refreshToken: "b", restaurantSlug: "acme" });
+      useAuthStore.getState().setSession({ accessToken: "a", refreshToken: "b", restaurantSlug: "acme", isSuperAdmin: false });
     });
     await renderAt("/staff");
     expect(container?.textContent).toContain("Staff");
@@ -80,7 +80,7 @@ describe("App — lazy-loaded routing", () => {
 
   it("renders the lazily-loaded BranchesPage as the default authenticated screen", async () => {
     act(() => {
-      useAuthStore.getState().setSession({ accessToken: "a", refreshToken: "b", restaurantSlug: "acme" });
+      useAuthStore.getState().setSession({ accessToken: "a", refreshToken: "b", restaurantSlug: "acme", isSuperAdmin: false });
     });
     await renderAt("/");
     expect(container?.textContent).toContain("Branches");

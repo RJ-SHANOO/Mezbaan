@@ -26,7 +26,10 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: options.method ?? "GET",
       headers: {
-        "Content-Type": "application/json",
+        // Fastify rejects a request with this header set but an empty body
+        // ("Body cannot be empty when content-type is set to 'application/json'") —
+        // only send it when there's actually a body, e.g. a bodyless DELETE.
+        ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
       },
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -41,6 +44,33 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     throw new ApiError(response.status, extractErrorMessage(data));
   }
   return data as T;
+}
+
+/** P2-44: the one generic upload primitive (POST /images, menu.manage) —
+ * a plain `fetch` with FormData, not apiRequest, since this is the only
+ * caller that sends multipart/form-data rather than JSON (the browser sets
+ * its own Content-Type with the multipart boundary; setting one here would
+ * break it). Returns the uploaded file's URL; the caller still has to PATCH
+ * it into whichever entity's own imageUrl/logoUrl field it's setting. */
+export async function uploadImage(file: File, token: string | null): Promise<{ url: string }> {
+  let response: Response;
+  const formData = new FormData();
+  formData.append("file", file);
+  try {
+    response = await fetch(`${API_BASE_URL}/images`, {
+      method: "POST",
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: formData,
+    });
+  } catch {
+    throw new ApiError(0, "Couldn't reach the server. Check your connection and try again.");
+  }
+
+  const data: unknown = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    throw new ApiError(response.status, extractErrorMessage(data));
+  }
+  return data as { url: string };
 }
 
 function extractErrorMessage(data: unknown): string {

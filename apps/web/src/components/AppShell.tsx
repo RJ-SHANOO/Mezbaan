@@ -1,18 +1,23 @@
 import type { ReactElement, ReactNode } from "react";
 import { useAuthStore } from "../lib/auth-store.js";
 import { navigate, useRoute } from "../lib/router.js";
-import { BoxIcon, ClipboardListIcon, ClockIcon, DashboardIcon, GlobeIcon, LogoutIcon, MenuBookIcon, ReceiptIcon, StoreIcon, TableGridIcon, TruckIcon, UsersIcon } from "./icons.js";
+import { BoxIcon, BuildingCountIcon, CartIcon, CheckCircleIcon, ClipboardListIcon, ClockIcon, DashboardIcon, DownloadIcon, GlobeIcon, LogoutIcon, MenuBookIcon, ReceiptIcon, StoreIcon, TableGridIcon, TruckIcon, UsersIcon } from "./icons.js";
 
 const NAV_ITEMS = [
   { path: "/dashboard", label: "Dashboard", icon: DashboardIcon },
   { path: "/branches", label: "Branches", icon: StoreIcon },
   { path: "/orders", label: "Orders", icon: ClipboardListIcon },
+  { path: "/shifts", label: "Shifts & Cash", icon: CartIcon },
   { path: "/menu", label: "Menu", icon: MenuBookIcon },
   { path: "/tables", label: "Tables", icon: TableGridIcon },
   { path: "/kitchen", label: "Kitchen", icon: ClockIcon },
   { path: "/inventory", label: "Inventory", icon: BoxIcon },
   { path: "/suppliers", label: "Suppliers", icon: TruckIcon },
   { path: "/expenses", label: "Expenses", icon: ReceiptIcon },
+  { path: "/billing", label: "Billing", icon: BuildingCountIcon },
+  { path: "/customers", label: "Customers", icon: UsersIcon },
+  { path: "/reconciliation", label: "Reconciliation", icon: CheckCircleIcon },
+  { path: "/scheduled-exports", label: "Scheduled Exports", icon: DownloadIcon },
   { path: "/staff", label: "Staff", icon: UsersIcon },
   { path: "/website", label: "Website", icon: GlobeIcon },
 ];

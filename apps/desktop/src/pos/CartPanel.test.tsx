@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CartPanel, type AppliedDiscount, type CheckoutStatus } from "./CartPanel.js";
 import type { CartLine } from "./cart.js";
 import type { DiscountSettings } from "../shared/offline-sale-client.js";
+import type { VoidSettings } from "../shared/void-refund-client.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,12 +46,13 @@ function makeLine(overrides: Partial<CartLine> = {}): CartLine {
 
 function render(
   lines: CartLine[],
-  onRemove: (lineId: string) => void = vi.fn(),
+  onVoidLine: (lineId: string, reasonCode: string) => void = vi.fn(),
   onCheckout: () => void = vi.fn(),
   checkoutStatus: CheckoutStatus = { kind: "idle" },
   discountSettings: DiscountSettings | null = null,
   discount: AppliedDiscount | null = null,
   onApplyDiscount: (discount: AppliedDiscount | null) => void = vi.fn(),
+  voidSettings: VoidSettings | null = { reasonCodes: [{ code: "changed_mind", label: "Customer changed mind" }] },
 ): void {
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -59,7 +61,8 @@ function render(
     root?.render(
       <CartPanel
         lines={lines}
-        onRemove={onRemove}
+        voidSettings={voidSettings}
+        onVoidLine={onVoidLine}
         onCheckout={onCheckout}
         checkoutStatus={checkoutStatus}
         firedLineIds={new Set()}
@@ -96,14 +99,25 @@ describe("CartPanel — small cart (unvirtualized)", () => {
     expect(container?.textContent).toContain("Extra Cheese");
   });
 
-  it("calls onRemove with the line id when Remove is clicked", () => {
-    const onRemove = vi.fn();
-    render([makeLine()], onRemove);
-    const removeButton = container?.querySelector("[aria-label='Remove Cheeseburger from cart']");
+  it("calls onVoidLine with the line id and chosen reason code once a reason is picked and confirmed", () => {
+    const onVoidLine = vi.fn();
+    render([makeLine()], onVoidLine);
+    const voidButton = container?.querySelector("[aria-label='Void Cheeseburger']");
     act(() => {
-      removeButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      voidButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(onRemove).toHaveBeenCalledWith("line-1");
+    const select = container?.querySelector("select") as HTMLSelectElement;
+    act(() => selectValue(select, "changed_mind"));
+    const confirmButton = Array.from(container?.querySelectorAll("button") ?? []).find((b) => b.textContent === "Confirm");
+    act(() => {
+      confirmButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onVoidLine).toHaveBeenCalledWith("line-1", "changed_mind");
+  });
+
+  it("hides the void control entirely until void reason codes have synced", () => {
+    render([makeLine()], vi.fn(), vi.fn(), { kind: "idle" }, null, null, vi.fn(), null);
+    expect(container?.querySelector("[aria-label='Void Cheeseburger']")).toBeNull();
   });
 
   it("shows the cart total", () => {
@@ -219,7 +233,7 @@ describe("CartPanel — virtualized (large orders)", () => {
   const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
   const manyLines: CartLine[] = Array.from({ length: 80 }, (_, i) => makeLine({ lineId: `line-${i}`, name: `Item ${i}` }));
 
-  function renderMany(onRemove: (lineId: string) => void = vi.fn()): void {
+  function renderMany(onVoidLine: (lineId: string, reasonCode: string) => void = vi.fn()): void {
     vi.stubGlobal("ResizeObserver", ResizeObserverStub);
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, value: 600 });
     // CartPanel (unlike ProductGrid) measures each row's real rendered height
@@ -231,7 +245,7 @@ describe("CartPanel — virtualized (large orders)", () => {
     // Stubbing it to the component's own estimate keeps the window stable
     // without changing any production code.
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, value: 72 }); // must match CartPanel's ESTIMATED_LINE_HEIGHT_PX
-    render(manyLines, onRemove);
+    render(manyLines, onVoidLine);
   }
 
   afterEach(() => {
@@ -267,13 +281,19 @@ describe("CartPanel — virtualized (large orders)", () => {
     expect(container?.textContent).toContain("PKR 1200.00");
   });
 
-  it("removing a visible line in the virtualized path still calls onRemove correctly", () => {
-    const onRemove = vi.fn();
-    renderMany(onRemove);
-    const removeButton = container?.querySelector("[aria-label='Remove Item 0 from cart']");
+  it("voiding a visible line in the virtualized path still calls onVoidLine correctly", () => {
+    const onVoidLine = vi.fn();
+    renderMany(onVoidLine);
+    const voidButton = container?.querySelector("[aria-label='Void Item 0']");
     act(() => {
-      removeButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      voidButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(onRemove).toHaveBeenCalledWith("line-0");
+    const select = container?.querySelector("select") as HTMLSelectElement;
+    act(() => selectValue(select, "changed_mind"));
+    const confirmButton = Array.from(container?.querySelectorAll("button") ?? []).find((b) => b.textContent === "Confirm");
+    act(() => {
+      confirmButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onVoidLine).toHaveBeenCalledWith("line-0", "changed_mind");
   });
 });

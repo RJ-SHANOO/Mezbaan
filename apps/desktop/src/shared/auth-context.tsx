@@ -6,7 +6,7 @@ export interface LoggedInStaff {
   roleKey: string;
 }
 
-interface AuthState {
+export interface AuthState {
   staff: LoggedInStaff;
   /** Null when login happened offline (P1-27b's local PIN check) — there's
    * no server round-trip in that path, so no JWT to hand back either.
@@ -25,8 +25,11 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export function AuthProvider({ children }: { children: ReactNode }): ReactElement {
-  const [auth, setAuth] = useState<AuthState | null>(null);
+/** `initialAuth` exists only so tests can seed a logged-in state without a
+ * real StaffLoginGate flow — every real call site omits it and gets the
+ * same "nobody logged in yet" default as before. */
+export function AuthProvider({ children, initialAuth = null }: { children: ReactNode; initialAuth?: AuthState | null }): ReactElement {
+  const [auth, setAuth] = useState<AuthState | null>(initialAuth);
   const value = useMemo<AuthContextValue>(() => ({ auth, login: setAuth, logout: () => setAuth(null) }), [auth]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QRCodeSVG } from "qrcode.react";
 import type { Branch, DiningTable, Floor, TableStatus } from "@mezbaan/contracts";
 import { apiRequest, ApiError } from "../lib/api-client.js";
 import { useAuthStore } from "../lib/auth-store.js";
@@ -7,6 +8,10 @@ import { AppShell } from "../components/AppShell.js";
 import { Card } from "../components/Card.js";
 import { StatCard } from "../components/StatCard.js";
 import { TableGridIcon, UsersIcon } from "../components/icons.js";
+
+function orderUrlForTable(qrToken: string): string {
+  return `${window.location.origin}/order/${qrToken}`;
+}
 
 const STATUS_STYLE: Record<TableStatus, string> = {
   available: "bg-brand-green/10 text-brand-green",
@@ -54,6 +59,13 @@ export function TablesPage(): ReactElement {
       apiRequest<DiningTable>("/tables", { method: "POST", body, token }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tables", branchId] }),
   });
+
+  const regenerateQrMutation = useMutation({
+    mutationFn: (tableId: string) => apiRequest<DiningTable>(`/tables/${tableId}/regenerate-qr-code`, { method: "POST", token }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tables", branchId] }),
+  });
+
+  const [qrTableId, setQrTableId] = useState<string | null>(null);
 
   const [floorName, setFloorName] = useState("");
   const [tableNumber, setTableNumber] = useState("");
@@ -235,16 +247,59 @@ export function TablesPage(): ReactElement {
               <Card title="All tables">
                 <ul className="-my-5 divide-y divide-slate-100">
                   {tables.map((table) => (
-                    <li key={table.id} className="flex items-center justify-between gap-4 py-4 first:pt-0 last:pb-0">
-                      <div>
-                        <p className="font-medium text-slate-900">Table {table.name}</p>
-                        <p className="text-sm text-slate-500">
-                          {floorNameById.get(table.floorId) ?? "—"} · {table.seatCount} seats
-                        </p>
+                    <li key={table.id} className="py-4 first:pt-0 last:pb-0">
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <p className="font-medium text-slate-900">Table {table.name}</p>
+                          <p className="text-sm text-slate-500">
+                            {floorNameById.get(table.floorId) ?? "—"} · {table.seatCount} seats
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLE[table.status]}`}>
+                            {table.status.replace(/_/g, " ")}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setQrTableId(qrTableId === table.id ? null : table.id)}
+                            className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-brand-purple hover:text-brand-purple"
+                          >
+                            {qrTableId === table.id ? "Hide QR" : "View QR"}
+                          </button>
+                        </div>
                       </div>
-                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLE[table.status]}`}>
-                        {table.status.replace(/_/g, " ")}
-                      </span>
+
+                      {qrTableId === table.id && (
+                        <div className="mt-4 flex flex-wrap items-start gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                          <QRCodeSVG value={orderUrlForTable(table.qrToken)} size={128} />
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <p className="text-xs font-medium text-slate-500">Scan to order from Table {table.name}</p>
+                            <p className="break-all rounded-md bg-white px-2 py-1.5 text-xs text-slate-600 ring-1 ring-slate-200">
+                              {orderUrlForTable(table.qrToken)}
+                            </p>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => navigator.clipboard.writeText(orderUrlForTable(table.qrToken))}
+                                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-brand-purple hover:text-brand-purple"
+                              >
+                                Copy link
+                              </button>
+                              <button
+                                type="button"
+                                disabled={regenerateQrMutation.isPending}
+                                onClick={() => regenerateQrMutation.mutate(table.id)}
+                                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-brand-red hover:text-brand-red disabled:opacity-50"
+                              >
+                                {regenerateQrMutation.isPending ? "Regenerating…" : "Regenerate QR"}
+                              </button>
+                            </div>
+                            <p className="text-xs text-slate-400">
+                              Regenerating invalidates this table's old QR code — any printed copies stop working.
+                            </p>
+                          </div>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>

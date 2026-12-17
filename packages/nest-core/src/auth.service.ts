@@ -160,17 +160,28 @@ export class AuthService {
     });
   }
 
+  /**
+   * A user whose seeded role (packages/db/src/seed.ts) is "super_admin" gets a
+   * platform-wide token here instead of a tenant-scoped one — `restaurantId: null`,
+   * same shape every super-admin-only controller (RestaurantsAdminController,
+   * PlatformRevenueController, …) already expects via getTenantContext(). The user
+   * row itself still has to live under *some* restaurant (users.restaurantId is
+   * NOT NULL, an RLS tenant table) — that's bookkeeping only, not a tenant they can
+   * act as; TenantContextGuard requires a real restaurantId for any route that
+   * isn't super-admin-only, so this token can't reach ordinary tenant endpoints.
+   */
   private async issueSession(
     tx: Database,
     params: { restaurantId: string; userId: string; roleKey: string; branchId: string | null },
   ): Promise<LoginResult> {
+    const isSuperAdmin = params.roleKey === "super_admin";
     const accessToken = signAccessToken(
       {
         sub: params.userId,
-        restaurantId: params.restaurantId,
-        isSuperAdmin: false,
+        restaurantId: isSuperAdmin ? null : params.restaurantId,
+        isSuperAdmin,
         roleKey: params.roleKey,
-        branchId: params.branchId,
+        branchId: isSuperAdmin ? null : params.branchId,
       },
       { secret: this.options.jwtSecret, expiresInSeconds: this.options.accessTokenTtlSeconds },
     );

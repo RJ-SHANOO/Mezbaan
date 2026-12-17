@@ -9,18 +9,30 @@ export class ReportsApiError extends Error {
   }
 }
 
+interface ReportsApiRequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+}
+
 /**
  * A sibling to lib/api-client.ts, not a shared one — this talks to
  * api-reports (section 4: "Reports"), a separately deployable process from
  * api-admin, so a slow or broken report can never hold up the rest of the
  * admin UI (CLAUDE.md's own failure-boundary table: "api-reports fails →
- * selling and stock continue; reports are delayed").
+ * selling and stock continue; reports are delayed"). `token` stayed a plain
+ * positional param through every GET-only caller; P4-09's scheduled-export
+ * CRUD is this client's first non-GET caller, hence the options object.
  */
-export async function reportsApiRequest<T>(path: string, token: string | null): Promise<T> {
+export async function reportsApiRequest<T>(path: string, token: string | null, options: ReportsApiRequestOptions = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_REPORTS_BASE_URL}${path}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      method: options.method ?? "GET",
+      headers: {
+        ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
   } catch {
     throw new ReportsApiError(0, "Couldn't reach the reports server. Check your connection and try again.");

@@ -16,7 +16,9 @@ interface ProductGridProps {
  * worth paying for a menu small enough to just render outright. Above it,
  * only the visible rows are mounted (P2-41). */
 const VIRTUALIZE_THRESHOLD = 60;
-const ESTIMATED_ROW_HEIGHT_PX = 96;
+// A tile is now an image (h-16 = 64px) plus a gap plus two lines of text plus
+// p-3 padding — taller than the plain text-only tile this was sized for.
+const ESTIMATED_ROW_HEIGHT_PX = 140;
 /** Mirrors the Tailwind breakpoints the tile grid itself uses below
  * (`sm:grid-cols-3 md:grid-cols-4`) — the virtualizer needs an actual
  * column count to group products into rows, which CSS Grid's own
@@ -51,6 +53,24 @@ function chunk<T>(items: T[], size: number): T[][] {
   return rows;
 }
 
+/** Falls back to a plain initial-letter tile when a product has no imageUrl
+ * (most won't, until a restaurant uploads photos via ImageUploadService,
+ * P2-44) — never an empty gap or a broken-image icon. */
+function ProductImage({ product, isSelected }: { product: MenuProduct; isSelected: boolean }): ReactElement {
+  if (product.imageUrl) {
+    return <img src={product.imageUrl} alt="" className="h-16 w-full rounded-md object-cover" loading="lazy" />;
+  }
+  return (
+    <div
+      className={`flex h-16 w-full items-center justify-center rounded-md text-lg font-semibold ${
+        isSelected ? "bg-white/15 text-white" : "bg-slate-100 text-slate-400"
+      }`}
+    >
+      {product.name.charAt(0).toUpperCase()}
+    </div>
+  );
+}
+
 function ProductTile({ product, isSelected, onSelect }: { product: MenuProduct; isSelected: boolean; onSelect: (productId: string) => void }): ReactElement {
   return (
     <button
@@ -62,6 +82,7 @@ function ProductTile({ product, isSelected, onSelect }: { product: MenuProduct; 
         isSelected ? "bg-brand-purple text-white" : "bg-white text-slate-700 hover:bg-slate-100"
       }`}
     >
+      <ProductImage product={product} isSelected={isSelected} />
       <span className="text-sm font-medium">{product.name}</span>
       <span className={`text-xs ${isSelected ? "text-white/80" : "text-slate-500"}`}>{formatPrice(product.unitPriceMinor, product.currency)}</span>
     </button>

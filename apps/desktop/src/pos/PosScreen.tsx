@@ -7,15 +7,18 @@ import {
   getMenuProducts,
   getMenuSyncVersion,
   getModifierGroupsForProduct,
+  getRestaurantName,
   syncMenu,
   type MenuProduct,
   type ModifierGroup,
   type ModifierOption,
 } from "../shared/menu-client.js";
 import { getDeviceIdentity } from "../shared/device-identity-client.js";
+import { useAuth } from "../shared/auth-context.js";
 import { connectToBranchHub } from "../shared/hub-connection.js";
 import type { HubClient } from "../shared/hub-client.js";
 import { completeOfflineSale, getDiscountSettings, type DiscountSettings } from "../shared/offline-sale-client.js";
+import { getVoidSettings, voidCartLine, type VoidSettings } from "../shared/void-refund-client.js";
 import { ManagerPinModal } from "../shared/ManagerPinModal.js";
 import { addLine, modifierToCartLineModifier, removeLine, type CartLine } from "./cart.js";
 import { CartPanel, type AppliedDiscount, type CheckoutStatus } from "./CartPanel.js";
@@ -51,6 +54,12 @@ const DEFAULT_ORDER_TYPE = "takeaway";
 export function PosScreen(): ReactElement {
   const queryClient = useQueryClient();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // P1-13: who's requesting a void — PosScreen sits under AuthProvider
+  // (App.tsx's own tree), same as the "Switch user" button there. There's
+  // no case where this screen renders without a logged-in cashier
+  // (StaffLoginGate blocks it), but `auth` is still typed nullable, so
+  // every void handler below guards on it rather than assuming.
+  const { auth } = useAuth();
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -58,6 +67,7 @@ export function PosScreen(): ReactElement {
   const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [menuVersion, setMenuVersion] = useState<string | null>(null);
+  const [restaurantName, setRestaurantName] = useState<string | null>(null);
   const [isSyncingMenu, setIsSyncingMenu] = useState(true);
   const [cartLines, setCartLines] = useState<CartLine[]>([]);
   const [modifierPicker, setModifierPicker] = useState<{ product: MenuProduct; groups: ModifierGroup[] } | null>(null);
@@ -80,6 +90,21 @@ export function PosScreen(): ReactElement {
   // than creating a duplicate one. Cleared only once that attempt actually
   // succeeds, so the *next* sale gets a fresh key.
   const checkoutIdempotencyKeyRef = useRef<string | null>(null);
+
+  // P1-13: loaded once on mount, same convention as discountSettings.
+  const [voidSettings, setVoidSettings] = useState<VoidSettings | null>(null);
+  // Set only once a void attempt on an already-fired line comes back
+  // needing (or failing) approval — a separate modal from the checkout/
+  // discount one above, since voiding is a distinct action a cashier can
+  // take at any time, not part of completing the sale.
+  const [voidPinRequest, setVoidPinRequest] = useState<{ lineId: string; reasonCode: string; idempotencyKey: string } | null>(null);
+  const [voidPinError, setVoidPinError] = useState<string | null>(null);
+  const [voidPinSubmitting, setVoidPinSubmitting] = useState(false);
+  // One stable idempotency key per in-flight void attempt, keyed by line —
+  // reused across a PIN-approval retry, same reasoning as
+  // checkoutIdempotencyKeyRef above. Cleared once that line's void actually
+  // resolves.
+  const voidIdempotencyKeysRef = useRef<Record<string, string>>({});
 
   // P3-05: a stable id for this cart session, used only as the hub relay's
   // ticket orderId (there is no real server-side order yet — see
@@ -141,6 +166,21 @@ export function PosScreen(): ReactElement {
 
   useEffect(() => {
     let cancelled = false;
+    getVoidSettings()
+      .then((settings) => {
+        if (!cancelled) setVoidSettings(settings);
+      })
+      .catch(() => {
+        // Not synced yet — VoidLineControl already treats `null` as "void
+        // unavailable", no error needed.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
 
     getMenuSyncVersion()
       .then((version) => {
@@ -148,6 +188,14 @@ export function PosScreen(): ReactElement {
       })
       .catch(() => {
         // Best-effort seed only — the syncMenu() result below is authoritative.
+      });
+
+    getRestaurantName()
+      .then((name) => {
+        if (!cancelled) setRestaurantName(name);
+      })
+      .catch(() => {
+        // No network call either way — worst case the header just stays blank.
       });
 
     syncMenu()
@@ -280,6 +328,76 @@ export function PosScreen(): ReactElement {
     setPinModalError(null);
   }, []);
 
+  /** P1-13: voids `lineId` — a reason code is always required (rule 6: a
+   * void is always recorded, even pre-fire), approval only once the line's
+   * already been fired. `managerFields` is only passed on a retry from the
+   * void PIN modal, same shape as runCheckout's own retry. */
+  const runVoidLine = useCallback(
+    (lineId: string, reasonCode: string, managerFields?: { managerUserId: string; managerPin: string }) => {
+      const line = cartLines.find((candidate) => candidate.lineId === lineId);
+      if (!line) return;
+      if (!auth) {
+        setCartError("Not logged in — can't void this item.");
+        return;
+      }
+      voidIdempotencyKeysRef.current[lineId] ??= crypto.randomUUID();
+      const idempotencyKey = voidIdempotencyKeysRef.current[lineId]!;
+      const fired = firedLineIds.has(lineId);
+
+      voidCartLine(auth.staff.userId, idempotencyKey, {
+        productName: line.name,
+        quantity: line.quantity,
+        fired,
+        reasonCode,
+        managerUserId: managerFields?.managerUserId,
+        managerPin: managerFields?.managerPin,
+      })
+        .then((result) => {
+          if (result.outcome === "resolved") {
+            setCartLines((lines) => removeLine(lines, lineId));
+            setFiredLineIds((ids) => {
+              const next = new Set(ids);
+              next.delete(lineId);
+              return next;
+            });
+            delete voidIdempotencyKeysRef.current[lineId];
+            setVoidPinRequest(null);
+            setVoidPinError(null);
+            return;
+          }
+          if (result.outcome === "reasonCodeInvalid") {
+            setCartError("That void reason is no longer valid — please pick another.");
+            return;
+          }
+          setVoidPinRequest({ lineId, reasonCode, idempotencyKey });
+          setVoidPinError(
+            result.outcome === "approvalDenied" ? "Invalid manager PIN." : result.outcome === "approvalLocked" ? "Manager PIN is temporarily locked after too many failed attempts." : null,
+          );
+        })
+        .catch((error: unknown) => {
+          setCartError(error instanceof Error ? error.message : "Couldn't void this item.");
+        })
+        .finally(() => setVoidPinSubmitting(false));
+    },
+    [cartLines, firedLineIds, auth],
+  );
+
+  const handleVoidLine = useCallback((lineId: string, reasonCode: string) => runVoidLine(lineId, reasonCode), [runVoidLine]);
+
+  const handleVoidPinSubmit = useCallback(
+    (managerUserId: string, pin: string) => {
+      if (!voidPinRequest) return;
+      setVoidPinSubmitting(true);
+      runVoidLine(voidPinRequest.lineId, voidPinRequest.reasonCode, { managerUserId, managerPin: pin });
+    },
+    [voidPinRequest, runVoidLine],
+  );
+
+  const handleVoidPinCancel = useCallback(() => {
+    setVoidPinRequest(null);
+    setVoidPinError(null);
+  }, []);
+
   /** P3-05: fires every not-yet-fired cart line to the kitchen over the
    * branch hub — purely a LAN relay, no cloud call at all, since there is
    * no real server-side order for an in-progress offline sale to attach a
@@ -328,6 +446,7 @@ export function PosScreen(): ReactElement {
 
   return (
     <div className="flex min-h-screen flex-col gap-4 bg-slate-50 p-4">
+      {restaurantName && <h1 className="text-lg font-semibold text-slate-900">{restaurantName}</h1>}
       <div className="flex items-center gap-3">
         <input
           ref={searchInputRef}
@@ -391,7 +510,8 @@ export function PosScreen(): ReactElement {
 
         <CartPanel
           lines={cartLines}
-          onRemove={(lineId) => setCartLines((lines) => removeLine(lines, lineId))}
+          voidSettings={voidSettings}
+          onVoidLine={handleVoidLine}
           onCheckout={handleCheckout}
           checkoutStatus={checkoutStatus}
           firedLineIds={firedLineIds}
@@ -407,6 +527,10 @@ export function PosScreen(): ReactElement {
 
       {pinModalOpen && (
         <ManagerPinModal title="Approve discount" error={pinModalError} submitting={pinModalSubmitting} onSubmit={handlePinSubmit} onCancel={handlePinCancel} />
+      )}
+
+      {voidPinRequest && (
+        <ManagerPinModal title="Approve void" error={voidPinError} submitting={voidPinSubmitting} onSubmit={handleVoidPinSubmit} onCancel={handleVoidPinCancel} />
       )}
 
       {modifierPicker && (

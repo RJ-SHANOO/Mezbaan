@@ -41,8 +41,11 @@ async function bootstrap(): Promise<void> {
   // later) — same cross-origin situation as apps/web calling api-admin. Covers the
   // Tauri dev server (vite on 1420) and the custom-scheme origins Tauri's webview
   // uses in a packaged build (tauri:// on Windows/Linux, the equivalent on macOS).
+  // apps/web's own dev server (vite on 5173) is also a real caller now — the
+  // Orders admin screen reads/writes orders, discounts, voids, refunds, invoices
+  // and payments directly against api-pos (these live only here, not api-admin).
   app.enableCors({
-    origin: (process.env.CORS_ORIGIN ?? "http://localhost:1420,tauri://localhost,http://tauri.localhost").split(","),
+    origin: (process.env.CORS_ORIGIN ?? "http://localhost:1420,tauri://localhost,http://tauri.localhost,http://localhost:5173").split(","),
     methods: ["GET", "POST", "PATCH", "DELETE"],
   });
 

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import { schema, withTenant, type Database } from "@mezbaan/db";
-import type { OrderType, SnapshotContent, SnapshotDiscountSettings, SnapshotMenu, SnapshotTaxConfig, SyncSnapshotResponse } from "@mezbaan/contracts";
+import type { OrderType, SnapshotContent, SnapshotDiscountSettings, SnapshotMenu, SnapshotRefundSettings, SnapshotTaxConfig, SnapshotVoidSettings, SyncSnapshotResponse } from "@mezbaan/contracts";
 import { DATABASE } from "./db.module.js";
 import { DiscountsService } from "./discounts.service.js";
 import { MenuSnapshotCacheService } from "./menu-snapshot-cache.service.js";
@@ -12,10 +12,12 @@ import { signBytes } from "./snapshot-signing.js";
 import { TaxRulesService } from "./tax-rules.service.js";
 import { TaxSettingsService } from "./tax-settings.service.js";
 
-// P1-13: the one permission that matters for the offline PIN approval flow
-// today (bill-level discounts) — see manager_pin_offline.rs's own
-// SnapshotStaffMember docs for why this can't just be "a valid PIN".
+// P1-13: the permissions that matter for the three offline PIN approval
+// flows — see manager_pin_offline.rs's own SnapshotStaffMember docs for
+// why this can't just be "a valid PIN".
 const DISCOUNT_APPROVE_PERMISSION = "pos.discount.approve";
+const VOID_APPROVE_PERMISSION = "pos.void.approve";
+const REFUND_APPROVE_PERMISSION = "billing.refund.approve";
 
 const ORDER_TYPES: readonly OrderType[] = ["dine_in", "takeaway", "delivery"];
 
@@ -54,7 +56,10 @@ export class SyncSnapshotService {
   }
 
   private async loadContent(restaurantId: string, branchId: string): Promise<SnapshotContent> {
-    const { branches, staff } = await withTenant(this.db, { restaurantId }, async (tx) => {
+    const { restaurantName, branches, staff } = await withTenant(this.db, { restaurantId }, async (tx) => {
+      const restaurantRows = await tx.select({ name: schema.restaurants.name }).from(schema.restaurants).where(eq(schema.restaurants.id, restaurantId));
+      const restaurantName = restaurantRows[0]?.name ?? "";
+
       const branches = await tx
         .select({ id: schema.branches.id, name: schema.branches.name, timezone: schema.branches.timezone, status: schema.branches.status })
         .from(schema.branches);
@@ -73,21 +78,34 @@ export class SyncSnapshotService {
         .innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
         .leftJoin(schema.managerPins, eq(schema.managerPins.userId, schema.users.id));
 
-      return { branches, staff: staff.map((row) => ({ ...row, pinHash: row.pinHash ?? null })) };
+      return { restaurantName, branches, staff: staff.map((row) => ({ ...row, pinHash: row.pinHash ?? null })) };
     });
 
-    // One hasPermission check per distinct roleKey, not per staff member —
-    // there are only ever 5 fixed roles (P1-09), so this is cheap regardless,
-    // but there's no reason to re-ask the same question once per person.
+    // One set of hasPermission checks per distinct roleKey, not per staff
+    // member — there are only ever 5 fixed roles (P1-09), so this is cheap
+    // regardless, but there's no reason to re-ask the same question once
+    // per person.
     const distinctRoleKeys = [...new Set(staff.map((member) => member.roleKey))];
-    const canApproveDiscountByRole = new Map(
-      await Promise.all(distinctRoleKeys.map(async (roleKey) => [roleKey, await this.permissionsService.hasPermission(roleKey, DISCOUNT_APPROVE_PERMISSION)] as const)),
+    const approvalFlagsByRole = new Map(
+      await Promise.all(
+        distinctRoleKeys.map(async (roleKey) => {
+          const [canApproveDiscount, canApproveVoid, canApproveRefund] = await Promise.all([
+            this.permissionsService.hasPermission(roleKey, DISCOUNT_APPROVE_PERMISSION),
+            this.permissionsService.hasPermission(roleKey, VOID_APPROVE_PERMISSION),
+            this.permissionsService.hasPermission(roleKey, REFUND_APPROVE_PERMISSION),
+          ]);
+          return [roleKey, { canApproveDiscount, canApproveVoid, canApproveRefund }] as const;
+        }),
+      ),
     );
-    const staffWithApproval = staff.map((member) => ({ ...member, canApproveDiscount: canApproveDiscountByRole.get(member.roleKey) ?? false }));
+    const noApprovals = { canApproveDiscount: false, canApproveVoid: false, canApproveRefund: false };
+    const staffWithApproval = staff.map((member) => ({ ...member, ...(approvalFlagsByRole.get(member.roleKey) ?? noApprovals) }));
 
     const menu = await this.loadMenu(restaurantId, branchId);
     const discountSettings = await this.loadDiscountSettings(restaurantId);
-    return { restaurantId, branches, staff: staffWithApproval, menu, discountSettings };
+    const voidSettings = await this.loadVoidSettings(restaurantId);
+    const refundSettings = await this.loadRefundSettings(restaurantId);
+    return { restaurantId, restaurantName, branches, staff: staffWithApproval, menu, discountSettings, voidSettings, refundSettings };
   }
 
   /** P1-13 (offline half): only active reason codes are worth offering a
@@ -100,6 +118,27 @@ export class SyncSnapshotService {
       maxUnapprovedPercentBasisPoints: limits.maxUnapprovedPercentBasisPoints,
       maxUnapprovedAmountMinor: limits.maxUnapprovedAmountMinor?.toString() ?? null,
     };
+  }
+
+  /** P1-13 (offline half): queries `void_reason_codes` directly rather than
+   * going through VoidsService — that service's own constructor pulls in
+   * RecipesService/StockLedgerService/InventoryBatchesService for its
+   * online stock-disposition logic, none of which this snapshot (just the
+   * active reason codes) has any use for. Same "only active codes are
+   * worth syncing offline" reasoning as loadDiscountSettings. */
+  private async loadVoidSettings(restaurantId: string): Promise<SnapshotVoidSettings> {
+    const codes = await withTenant(this.db, { restaurantId }, (tx) =>
+      tx.select({ code: schema.voidReasonCodes.code, label: schema.voidReasonCodes.label, isActive: schema.voidReasonCodes.isActive }).from(schema.voidReasonCodes),
+    );
+    return { reasonCodes: codes.filter((code) => code.isActive).map((code) => ({ code: code.code, label: code.label })) };
+  }
+
+  /** Same reasoning as loadVoidSettings above, for `refund_reason_codes`. */
+  private async loadRefundSettings(restaurantId: string): Promise<SnapshotRefundSettings> {
+    const codes = await withTenant(this.db, { restaurantId }, (tx) =>
+      tx.select({ code: schema.refundReasonCodes.code, label: schema.refundReasonCodes.label, isActive: schema.refundReasonCodes.isActive }).from(schema.refundReasonCodes),
+    );
+    return { reasonCodes: codes.filter((code) => code.isActive).map((code) => ({ code: code.code, label: code.label })) };
   }
 
   /** P4-01: the same cached, priced menu computation `buildSnapshot` uses

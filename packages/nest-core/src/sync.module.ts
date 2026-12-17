@@ -1,10 +1,12 @@
 import { Module, type DynamicModule } from "@nestjs/common";
 import { AuditLogService } from "./audit-log.service.js";
+import { CartVoidSyncService } from "./cart-void-sync.service.js";
 import { DeviceAuthGuard } from "./device-auth.guard.js";
 import { DeviceService } from "./device.service.js";
 import { DiscountsService } from "./discounts.service.js";
 import { ManagerPinService, MANAGER_PIN_OPTIONS } from "./manager-pin.service.js";
 import { MenuSnapshotCacheService } from "./menu-snapshot-cache.service.js";
+import { OfflineRefundSyncService } from "./offline-refund-sync.service.js";
 import { OfflineSaleSyncService } from "./offline-sale-sync.service.js";
 import { OutboxService } from "./outbox.service.js";
 import { PermissionsService } from "./permissions.service.js";
@@ -66,6 +68,14 @@ export class SyncModule {
         // OutboxService provider.
         OfflineSaleSyncService,
         OutboxService,
+        // P1-13: the void/refund counterparts — CartVoidSyncService only
+        // needs AuditLogService (already provided above); OfflineRefundSyncService
+        // is deliberately NOT built on RefundsService (see its own docs for
+        // why), so it needs nothing beyond AuditLogService/OutboxService either —
+        // no RecipesService/StockLedgerService/InventoryBatchesService pulled
+        // into this module just to satisfy a dependency chain this path never uses.
+        CartVoidSyncService,
+        OfflineRefundSyncService,
       ],
       exports: [SyncService, SyncSnapshotService],
     };

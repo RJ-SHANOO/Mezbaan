@@ -1,15 +1,17 @@
 import type { ReactElement } from "react";
 import { navigate, useRoute } from "../lib/router.js";
 
-/** The inventory section's own horizontal sub-nav — five screens (catalog,
- * stock, purchasing, stock control, production) sharing one left-nav entry
- * rather than cluttering AppShell's own nav with five separate items. */
+/** The inventory section's own horizontal sub-nav — six screens (catalog,
+ * stock, purchasing, stock control, production, central purchasing) sharing
+ * one left-nav entry rather than cluttering AppShell's own nav with six
+ * separate items. */
 const SUB_NAV_ITEMS = [
   { path: "/inventory", label: "Catalog" },
   { path: "/inventory/stock", label: "Stock" },
   { path: "/inventory/purchasing", label: "Purchasing" },
   { path: "/inventory/stock-control", label: "Stock control" },
   { path: "/inventory/production", label: "Production" },
+  { path: "/inventory/central-purchasing", label: "Central purchasing" },
 ];
 
 export function InventorySubNav(): ReactElement {

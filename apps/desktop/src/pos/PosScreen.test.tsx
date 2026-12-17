@@ -12,6 +12,7 @@ const findMenuProductByBarcodeMock = vi.fn();
 const syncMenuMock = vi.fn();
 const getMenuSyncVersionMock = vi.fn();
 const getModifierGroupsForProductMock = vi.fn();
+const getRestaurantNameMock = vi.fn();
 vi.mock("../shared/menu-client.js", () => ({
   getMenuCategories: (...args: unknown[]) => getMenuCategoriesMock(...args),
   getMenuProducts: (...args: unknown[]) => getMenuProductsMock(...args),
@@ -19,6 +20,7 @@ vi.mock("../shared/menu-client.js", () => ({
   syncMenu: (...args: unknown[]) => syncMenuMock(...args),
   getMenuSyncVersion: (...args: unknown[]) => getMenuSyncVersionMock(...args),
   getModifierGroupsForProduct: (...args: unknown[]) => getModifierGroupsForProductMock(...args),
+  getRestaurantName: (...args: unknown[]) => getRestaurantNameMock(...args),
 }));
 
 const completeOfflineSaleMock = vi.fn();
@@ -26,6 +28,13 @@ const getDiscountSettingsMock = vi.fn();
 vi.mock("../shared/offline-sale-client.js", () => ({
   completeOfflineSale: (...args: unknown[]) => completeOfflineSaleMock(...args),
   getDiscountSettings: (...args: unknown[]) => getDiscountSettingsMock(...args),
+}));
+
+const getVoidSettingsMock = vi.fn();
+const voidCartLineMock = vi.fn();
+vi.mock("../shared/void-refund-client.js", () => ({
+  getVoidSettings: (...args: unknown[]) => getVoidSettingsMock(...args),
+  voidCartLine: (...args: unknown[]) => voidCartLineMock(...args),
 }));
 
 // ManagerPinModal (P1-13) reads the same staff roster StaffLoginGate does.
@@ -48,6 +57,7 @@ function selectValue(select: HTMLSelectElement, value: string): void {
 }
 
 const { PosScreen } = await import("./PosScreen.js");
+const { AuthProvider } = await import("../shared/auth-context.js");
 
 let container: HTMLDivElement | undefined;
 let root: Root | undefined;
@@ -60,7 +70,9 @@ async function renderAndFlush(): Promise<void> {
   await act(async () => {
     root?.render(
       <QueryClientProvider client={queryClient}>
-        <PosScreen />
+        <AuthProvider initialAuth={{ staff: { userId: "cashier-1", displayName: "Cashier One", roleKey: "cashier" }, accessToken: null }}>
+          <PosScreen />
+        </AuthProvider>
       </QueryClientProvider>,
     );
   });
@@ -81,6 +93,12 @@ beforeEach(() => {
   // getDiscountSettings is called unconditionally on every mount too — a
   // harmless "nothing synced yet" default, same reasoning as above.
   getDiscountSettingsMock.mockResolvedValue({ reasonCodes: [], limits: { maxUnapprovedPercentBasisPoints: null, maxUnapprovedAmountMinor: null } });
+  // getVoidSettings is called unconditionally on every mount too — give the
+  // cart a real reason code by default so void tests don't also have to set one.
+  getVoidSettingsMock.mockResolvedValue({ reasonCodes: [{ code: "changed_mind", label: "Customer changed mind" }] });
+  voidCartLineMock.mockResolvedValue({ outcome: "resolved", data: { approvedByUserId: null } });
+  // getRestaurantName is called unconditionally on every mount too — same reasoning.
+  getRestaurantNameMock.mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -98,6 +116,8 @@ afterEach(() => {
   getModifierGroupsForProductMock.mockReset();
   completeOfflineSaleMock.mockReset();
   getDiscountSettingsMock.mockReset();
+  getVoidSettingsMock.mockReset();
+  voidCartLineMock.mockReset();
   listStaffOptionsMock.mockReset();
 });
 
@@ -325,7 +345,7 @@ describe("PosScreen", () => {
       expect(cart?.textContent).toContain("Extra Cheese");
     });
 
-    it("removes a line from the cart", async () => {
+    it("P1-13: voids a cart line with a reason code, with no approval needed before it's fired", async () => {
       getMenuCategoriesMock.mockResolvedValue([]);
       getMenuProductsMock.mockResolvedValue([product]);
       syncMenuMock.mockResolvedValue("v1");
@@ -339,11 +359,20 @@ describe("PosScreen", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
 
-      const removeButton = container?.querySelector("[aria-label='Remove Cheeseburger from cart']");
+      const voidButton = container?.querySelector("[aria-label='Void Cheeseburger']");
       await act(async () => {
-        removeButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        voidButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      const reasonSelect = container?.querySelector("select") as HTMLSelectElement;
+      await act(async () => selectValue(reasonSelect, "changed_mind"));
+      const confirmButton = [...(container?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Confirm");
+      await act(async () => {
+        confirmButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
       });
 
+      expect(voidCartLineMock).toHaveBeenCalledWith("cashier-1", expect.any(String), expect.objectContaining({ productName: "Cheeseburger", fired: false, reasonCode: "changed_mind" }));
       expect(container?.querySelector("[aria-label='Cart']")?.textContent).toContain("Cart is empty.");
     });
 

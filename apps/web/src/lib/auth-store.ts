@@ -6,6 +6,12 @@ export interface Session {
   accessToken: string;
   refreshToken: string;
   restaurantSlug: string;
+  /** Set by whichever login screen issued this session (SuperAdminLoginPage
+   * vs. the normal LoginPage) — a UI-routing hint only, never a security
+   * boundary. The token's own isSuperAdmin claim is what every super-admin
+   * endpoint actually checks server-side; this just decides which shell and
+   * nav this client renders. */
+  isSuperAdmin: boolean;
 }
 
 interface AuthState {

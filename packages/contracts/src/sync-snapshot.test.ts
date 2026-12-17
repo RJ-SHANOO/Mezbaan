@@ -19,6 +19,7 @@ describe("SnapshotContentSchema", () => {
   it("accepts a well-formed snapshot with a staff member who has no PIN set", () => {
     const content = {
       restaurantId: "11111111-1111-1111-8111-111111111111",
+      restaurantName: "Mezbaan Grill",
       branches: [{ id: "11111111-1111-1111-8111-111111111112", name: "Main", timezone: "Asia/Karachi", status: "active" }],
       staff: [
         {
@@ -41,6 +42,7 @@ describe("SnapshotContentSchema", () => {
   it("accepts discount settings with reason codes and a configured limit", () => {
     const content = {
       restaurantId: "11111111-1111-1111-8111-111111111111",
+      restaurantName: "Mezbaan Grill",
       branches: [],
       staff: [],
       menu: emptyMenu,
@@ -80,11 +82,11 @@ describe("SnapshotContentSchema", () => {
       productModifierGroups: [],
       taxConfig: [],
     };
-    expect(SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu, discountSettings: emptyDiscountSettings }).menu).toEqual(menu);
+    expect(SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", restaurantName: "Mezbaan Grill", branches: [], staff: [], menu, discountSettings: emptyDiscountSettings }).menu).toEqual(menu);
 
     const badPrice = { ...menu.prices[0], variantId: "11111111-1111-1111-8111-111111111117" };
     expect(() =>
-      SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu: { ...menu, prices: [badPrice] }, discountSettings: emptyDiscountSettings }),
+      SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", restaurantName: "Mezbaan Grill", branches: [], staff: [], menu: { ...menu, prices: [badPrice] }, discountSettings: emptyDiscountSettings }),
     ).toThrow();
   });
 
@@ -105,11 +107,11 @@ describe("SnapshotContentSchema", () => {
         },
       ],
     };
-    expect(SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu, discountSettings: emptyDiscountSettings }).menu).toEqual(menu);
+    expect(SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", restaurantName: "Mezbaan Grill", branches: [], staff: [], menu, discountSettings: emptyDiscountSettings }).menu).toEqual(menu);
 
     const badPrice = { ...menu.prices[0], productId: "11111111-1111-1111-8111-111111111115" };
     expect(() =>
-      SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", branches: [], staff: [], menu: { ...menu, prices: [badPrice] }, discountSettings: emptyDiscountSettings }),
+      SnapshotContentSchema.parse({ restaurantId: "11111111-1111-1111-8111-111111111111", restaurantName: "Mezbaan Grill", branches: [], staff: [], menu: { ...menu, prices: [badPrice] }, discountSettings: emptyDiscountSettings }),
     ).toThrow();
   });
 });

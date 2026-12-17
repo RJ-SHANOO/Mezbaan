@@ -1,7 +1,9 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { schema, withTenant, type Database } from "@mezbaan/db";
-import { OfflineSaleCompletedPayloadSchema, type SyncOperation, type SyncOperationResult } from "@mezbaan/contracts";
+import { CartLineVoidedPayloadSchema, OfflineRefundIssuedPayloadSchema, OfflineSaleCompletedPayloadSchema, type SyncOperation, type SyncOperationResult } from "@mezbaan/contracts";
+import { CartVoidSyncService } from "./cart-void-sync.service.js";
 import { DATABASE } from "./db.module.js";
+import { OfflineRefundSyncService } from "./offline-refund-sync.service.js";
 import { OfflineSaleSyncService } from "./offline-sale-sync.service.js";
 
 export interface ReceiveBatchParams {
@@ -39,6 +41,11 @@ export class SyncService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Optional() private readonly offlineSaleSyncService?: OfflineSaleSyncService,
+    // P1-13: the void/refund counterparts — same @Optional() reasoning as
+    // offlineSaleSyncService's own (every existing test instantiating
+    // SyncService directly still compiles unchanged).
+    @Optional() private readonly cartVoidSyncService?: CartVoidSyncService,
+    @Optional() private readonly offlineRefundSyncService?: OfflineRefundSyncService,
   ) {}
 
   async receiveBatch(params: ReceiveBatchParams): Promise<SyncOperationResult[]> {
@@ -65,6 +72,12 @@ export class SyncService {
           if (op.operationType === "offline_sale.completed" && this.offlineSaleSyncService) {
             const payload = OfflineSaleCompletedPayloadSchema.parse(JSON.parse(op.payload));
             await this.offlineSaleSyncService.process(tx, { restaurantId: params.restaurantId, branchId: params.branchId, deviceId: params.deviceId, payload });
+          } else if (op.operationType === "cart_line.voided" && this.cartVoidSyncService) {
+            const payload = CartLineVoidedPayloadSchema.parse(JSON.parse(op.payload));
+            await this.cartVoidSyncService.process(tx, { restaurantId: params.restaurantId, branchId: params.branchId, deviceId: params.deviceId, operationId: op.id, payload });
+          } else if (op.operationType === "offline_refund.issued" && this.offlineRefundSyncService) {
+            const payload = OfflineRefundIssuedPayloadSchema.parse(JSON.parse(op.payload));
+            await this.offlineRefundSyncService.process(tx, { restaurantId: params.restaurantId, deviceId: params.deviceId, payload });
           }
         });
         results.push({ id: op.id, status: "accepted" });
