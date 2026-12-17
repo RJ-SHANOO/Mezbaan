@@ -76,6 +76,7 @@ export {
   type TaxAuthoritySubmissionRequest,
   type TaxAuthoritySubmissionResult,
 } from "./tax-authority-client.js";
+export { PraTaxAuthorityClient } from "./pra-tax-authority-client.js";
 export {
   TaxAuthorityRegistrationsService,
   type TaxAuthorityRegistrationRecord,

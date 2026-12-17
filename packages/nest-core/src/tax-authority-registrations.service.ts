@@ -11,6 +11,7 @@ export interface TaxAuthorityRegistrationRecord {
   authority: TaxAuthority;
   posId: string;
   apiToken: string;
+  pctCode: string | null;
   environment: TaxAuthorityEnvironment;
   isActive: boolean;
   createdAt: Date;
@@ -24,6 +25,7 @@ export interface SetTaxAuthorityRegistrationParams {
   authority: TaxAuthority;
   posId: string;
   apiToken: string;
+  pctCode?: string;
   environment?: TaxAuthorityEnvironment;
   isActive?: boolean;
 }
@@ -82,6 +84,7 @@ export class TaxAuthorityRegistrationsService {
         authority: params.authority,
         posId: params.posId,
         apiToken: params.apiToken,
+        pctCode: params.pctCode ?? existing?.pctCode ?? null,
         environment: params.environment ?? existing?.environment ?? "sandbox",
         isActive: params.isActive ?? existing?.isActive ?? true,
       };

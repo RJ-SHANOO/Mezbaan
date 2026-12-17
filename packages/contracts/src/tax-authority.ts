@@ -12,6 +12,10 @@ export const SetTaxAuthorityRegistrationSchema = z.object({
   authority: TaxAuthoritySchema,
   posId: z.string().min(1),
   apiToken: z.string().min(1),
+  // The authority's own tariff/classification code (PRA's "PCTCode", from its
+  // 2nd Schedule) — owner-supplied, never defaulted or guessed (see the
+  // schema's own docs for why).
+  pctCode: z.string().min(1).optional(),
   environment: TaxAuthorityEnvironmentSchema.optional(),
   isActive: z.boolean().optional(),
 });
@@ -23,6 +27,7 @@ export const TaxAuthorityRegistrationSchema = z.object({
   branchId: z.string().uuid(),
   authority: TaxAuthoritySchema,
   posId: z.string(),
+  pctCode: z.string().nullable(),
   environment: TaxAuthorityEnvironmentSchema,
   isActive: z.boolean(),
   createdAt: z.string(),

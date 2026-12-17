@@ -610,6 +610,13 @@
       "when": 1796275388831,
       "tag": "0086_partition_stock_ledger_and_audit_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1797523036036,
+      "tag": "0087_large_mole_man",
+      "breakpoints": true
     }
   ]
 }

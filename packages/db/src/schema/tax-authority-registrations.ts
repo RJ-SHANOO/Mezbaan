@@ -33,6 +33,13 @@ export const taxAuthorityRegistrations = pgTable(
     authority: text("authority", { enum: ["PRA", "SRB", "KPRA", "BRA", "FBR_ICT"] }).notNull(),
     posId: text("pos_id").notNull(),
     apiToken: text("api_token").notNull(),
+    // The authority's own tariff/classification code for this branch's service
+    // (PRA calls it PCTCode, from its 2nd Schedule) — nullable and owner-supplied,
+    // never guessed: the schedule names several similarly-numbered headings in
+    // the same 98.01 family, and a wrong classification code is a real compliance
+    // defect, not a cosmetic one. A submission refuses to proceed without it,
+    // same treatment as a missing registration.
+    pctCode: text("pct_code"),
     environment: text("environment", { enum: ["sandbox", "production"] })
       .notNull()
       .default("sandbox"),

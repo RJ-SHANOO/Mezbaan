@@ -70,12 +70,15 @@ export class TaxAuthoritySubmissionService {
       throw new Error(`invoice ${params.invoiceId}: no TaxAuthorityClient implemented for authority ${registration.authority} yet`);
     }
 
+    const paymentMethods = await this.paymentMethodsFor(params.restaurantId, params.invoiceId);
+
     try {
       const result = await client.submitInvoice({
         authority: registration.authority,
         environment: registration.environment,
         posId: registration.posId,
         apiToken: registration.apiToken,
+        pctCode: registration.pctCode,
         invoice: {
           invoiceId: invoice.id,
           documentNumber: invoice.documentNumber,
@@ -83,6 +86,9 @@ export class TaxAuthoritySubmissionService {
           subtotalMinor: invoice.subtotalMinor,
           taxMinor: invoice.taxMinor,
           totalMinor: invoice.totalMinor,
+          billDiscountAppliedMinor: invoice.billDiscountAppliedMinor,
+          taxRateBasisPoints: invoice.taxRateBasisPoints,
+          paymentMethods,
           currency: invoice.currency,
           createdAt: invoice.createdAt,
         },
@@ -99,6 +105,13 @@ export class TaxAuthoritySubmissionService {
       });
       throw error;
     }
+  }
+
+  private async paymentMethodsFor(restaurantId: string, invoiceId: string): Promise<string[]> {
+    return withTenant(this.db, { restaurantId }, async (tx) => {
+      const rows = await tx.select({ method: schema.payments.method }).from(schema.payments).where(eq(schema.payments.invoiceId, invoiceId));
+      return rows.map((row) => row.method);
+    });
   }
 
   private async latestAttempt(restaurantId: string, invoiceId: string): Promise<{ attemptNumber: number; status: string } | undefined> {

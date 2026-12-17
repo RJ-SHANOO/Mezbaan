@@ -7,6 +7,16 @@ export interface TaxAuthoritySubmissionInvoice {
   subtotalMinor: bigint;
   taxMinor: bigint;
   totalMinor: bigint;
+  // The bill-level discount already folded into subtotalMinor (invoices.billDiscountAppliedMinor)
+  // — carried separately so a client can report it as its own figure, same reasoning the schema
+  // itself keeps it apart from subtotalMinor.
+  billDiscountAppliedMinor: bigint | null;
+  // The combined rate subtotalMinor/taxMinor were actually taxed at (invoices.taxRateBasisPoints)
+  // — rule 3: a client reports this number, it never re-derives or guesses one of its own.
+  taxRateBasisPoints: number;
+  // Every payment method recorded against this invoice (payments.method), in no particular
+  // order — more than one distinct value means a real split payment.
+  paymentMethods: string[];
   currency: string;
   createdAt: Date;
 }
@@ -16,6 +26,9 @@ export interface TaxAuthoritySubmissionRequest {
   environment: TaxAuthorityEnvironment;
   posId: string;
   apiToken: string;
+  // The authority's own tariff/classification code for this registration
+  // (tax_authority_registrations.pctCode) — owner-supplied, null until set.
+  pctCode: string | null;
   invoice: TaxAuthoritySubmissionInvoice;
 }
 

@@ -34,6 +34,7 @@ import {
   TAX_AUTHORITY_CLIENTS,
   TaxAuthorityRegistrationsService,
   TaxAuthoritySubmissionService,
+  PraTaxAuthorityClient,
   TaxCalculationService,
   TaxRulesService,
   TaxSettingsService,
@@ -199,9 +200,11 @@ const DEFAULT_S3_PUBLIC_BASE_URL = `${DEFAULT_S3_ENDPOINT}/${DEFAULT_S3_BUCKET}`
     ReportExportRunnerService,
     ScheduledReportExportHandlerProvider,
     TaxAuthorityRegistrationsService,
-    // Empty by default — no concrete TaxAuthorityClient exists for any
-    // authority yet (see tax-authority-client.ts's own docs).
-    { provide: TAX_AUTHORITY_CLIENTS, useValue: new Map() },
+    // P4-10: PRA is the one authority with a confirmed, implemented client
+    // (the pilot branch's own province) — SRB/KPRA/BRA/FBR_ICT still have
+    // none (see pra-tax-authority-client.ts's own docs for why PRA's own
+    // spec was confirmable and the others' weren't yet).
+    { provide: TAX_AUTHORITY_CLIENTS, useValue: new Map([["PRA", new PraTaxAuthorityClient()]]) },
     TaxAuthoritySubmissionService,
     TaxAuthoritySubmissionHandlerProvider,
     KafkaIngestService,

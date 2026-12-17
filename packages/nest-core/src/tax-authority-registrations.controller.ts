@@ -14,6 +14,7 @@ function toResponse(row: TaxAuthorityRegistrationRecord): TaxAuthorityRegistrati
     branchId: row.branchId,
     authority: row.authority,
     posId: row.posId,
+    pctCode: row.pctCode,
     environment: row.environment,
     isActive: row.isActive,
     createdAt: row.createdAt.toISOString(),

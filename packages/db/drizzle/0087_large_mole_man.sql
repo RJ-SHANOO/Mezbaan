@@ -1,0 +1,16 @@
+-- P4-10: the authority's own tariff/classification code for a branch's
+-- registration (PRA calls it PCTCode) — owner-supplied, nullable, never
+-- guessed (see tax-authority-registrations.ts's own schema docs).
+--
+-- NOTE: drizzle-kit's generated diff for this change also re-proposed the
+-- stock_ledger/audit_logs composite primary keys and the negative_stock_flags
+-- composite FK — all three already exist in the real database via 0086's own
+-- hand-written migration (drizzle-kit can't express partitioning, so that one
+-- was never drizzle-kit-generated, and its snapshot was never updated to
+-- match). Re-running those statements here would fail against a real
+-- database (the constraints already exist) or silently redo work that's
+-- already done. This file keeps only the one statement that's actually new;
+-- 0087_snapshot.json is kept as drizzle-kit generated it, since it correctly
+-- reflects the true current schema end-state (including 0086's own changes)
+-- and fixes the underlying snapshot drift for whoever runs `generate` next.
+ALTER TABLE "tax_authority_registrations" ADD COLUMN "pct_code" text;
