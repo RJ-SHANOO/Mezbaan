@@ -673,10 +673,10 @@ function BranchTransfersSection({ token, branches, items }: { token: string | nu
  * stock transfers. Backend-only since those tasks shipped; this is the
  * first real UI for any of it.
  *
- * Deliberately not included in this pass (documented gaps, not dropped):
- * central (cross-branch) purchase orders and batch/expiry (FEFO) tracking
- * — both real backend features, but meaningfully larger UIs of their own
- * and lower-value for a single-branch restaurant today.
+ * Central (cross-branch) purchase orders got their own page
+ * (CentralPurchasingPage.tsx) in a later pass; batch/expiry (FEFO) tracking
+ * lives on StockPage.tsx, since it's fundamentally a stock-on-hand concern
+ * — both real backend features this comment used to list as not-yet-built.
  */
 export function ProductionPage(): ReactElement {
   const session = useAuthStore((state) => state.session);

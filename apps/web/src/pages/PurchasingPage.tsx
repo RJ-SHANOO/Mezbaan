@@ -273,6 +273,7 @@ function PurchaseOrderDetail({
 }): ReactElement {
   const queryClient = useQueryClient();
   const itemName = (id: string): string => items.find((i) => i.id === id)?.name ?? id.slice(0, 8);
+  const itemTracksExpiry = (id: string): boolean => items.find((i) => i.id === id)?.tracksExpiry ?? false;
 
   const approveMutation = useMutation({
     mutationFn: (fields: { managerUserId: string; managerPin: string }) => apiRequest<PurchaseOrder>(`/purchase-orders/${po.id}/approve`, { method: "POST", body: fields, token }),
@@ -293,10 +294,10 @@ function PurchaseOrderDetail({
   });
 
   const [grnLocationId, setGrnLocationId] = useState("");
-  const [grnLines, setGrnLines] = useState<Record<string, { deliveredQuantity: string; rejectedQuantity: string; rejectionReasonCode: string; invoicedUnitCostMinor: string }>>({});
+  const [grnLines, setGrnLines] = useState<Record<string, { deliveredQuantity: string; rejectedQuantity: string; rejectionReasonCode: string; invoicedUnitCostMinor: string; expiryDate: string }>>({});
 
   function grnLineFor(itemId: string, defaultQty: number, defaultCost: string) {
-    return grnLines[itemId] ?? { deliveredQuantity: String(defaultQty), rejectedQuantity: "0", rejectionReasonCode: "", invoicedUnitCostMinor: defaultCost };
+    return grnLines[itemId] ?? { deliveredQuantity: String(defaultQty), rejectedQuantity: "0", rejectionReasonCode: "", invoicedUnitCostMinor: defaultCost, expiryDate: "" };
   }
 
   const recordGrnMutation = useMutation({
@@ -316,6 +317,10 @@ function PurchaseOrderDetail({
                 deliveredQuantity: Number(line.deliveredQuantity),
                 ...(rejected > 0 ? { rejectedQuantity: rejected, rejectionReasonCode: line.rejectionReasonCode } : {}),
                 invoicedUnitCostMinor: line.invoicedUnitCostMinor,
+                // P4-11: required server-side whenever the item itself tracks
+                // expiry (ignored otherwise) — without it, this line is what a
+                // tracked item's real batch/expiry row comes from.
+                ...(itemTracksExpiry(item.itemId) ? { expiryDate: line.expiryDate } : {}),
               };
             }),
         },
@@ -461,10 +466,33 @@ function PurchaseOrderDetail({
                       className={`${inputClass} w-28`}
                     />
                   </label>
+                  {itemTracksExpiry(item.itemId) && (
+                    <label className="space-y-1">
+                      <span className="block text-xs text-slate-500">Expiry date</span>
+                      <input
+                        value={line.expiryDate}
+                        onChange={(e) => setGrnLines((c) => ({ ...c, [item.id]: { ...line, expiryDate: e.target.value } }))}
+                        type="date"
+                        required
+                        className={`${inputClass} w-36`}
+                      />
+                    </label>
+                  )}
                 </div>
               );
             })}
-          <button type="button" onClick={() => recordGrnMutation.mutate()} disabled={recordGrnMutation.isPending || grnLocationId === ""} className={primaryButtonClass}>
+          <button
+            type="button"
+            onClick={() => recordGrnMutation.mutate()}
+            disabled={
+              recordGrnMutation.isPending ||
+              grnLocationId === "" ||
+              po.items
+                .filter((item) => item.quantity - item.receivedQuantity > 0)
+                .some((item) => itemTracksExpiry(item.itemId) && !grnLineFor(item.id, item.quantity - item.receivedQuantity, item.unitCostMinor).expiryDate)
+            }
+            className={primaryButtonClass}
+          >
             {recordGrnMutation.isPending ? "Recording…" : "Record received goods"}
           </button>
           <ErrorNote error={recordGrnMutation.error} />
@@ -628,6 +656,12 @@ function PurchaseOrdersSection({
  * Purchasing (P3-20/21/22/24): suppliers, purchase orders (draft → approve →
  * send → receive), goods-received notes and purchase returns. Backend-only
  * since those tasks shipped; this is the first real UI for any of it.
+ *
+ * P4-11 follow-up: the goods-received form now asks for an expiry date
+ * whenever the received item itself tracks expiry — without it, this form
+ * could never actually create a real batch row for such an item, even
+ * though the backend has required `expiryDate` for exactly this case since
+ * P4-11 shipped.
  */
 export function PurchasingPage(): ReactElement {
   const session = useAuthStore((state) => state.session);

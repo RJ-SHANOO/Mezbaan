@@ -26,6 +26,7 @@ const PurchasingPage = lazy(() => import("./pages/PurchasingPage.js").then((m) =
 const StockControlPage = lazy(() => import("./pages/StockControlPage.js").then((m) => ({ default: m.StockControlPage })));
 const ProductionPage = lazy(() => import("./pages/ProductionPage.js").then((m) => ({ default: m.ProductionPage })));
 const CentralPurchasingPage = lazy(() => import("./pages/CentralPurchasingPage.js").then((m) => ({ default: m.CentralPurchasingPage })));
+const InventoryReportsPage = lazy(() => import("./pages/InventoryReportsPage.js").then((m) => ({ default: m.InventoryReportsPage })));
 const AcceptInvitePage = lazy(() => import("./pages/AcceptInvitePage.js").then((m) => ({ default: m.AcceptInvitePage })));
 const StaffPage = lazy(() => import("./pages/StaffPage.js").then((m) => ({ default: m.StaffPage })));
 const BranchesPage = lazy(() => import("./pages/BranchesPage.js").then((m) => ({ default: m.BranchesPage })));
@@ -151,6 +152,8 @@ export function App(): ReactElement {
         <ProductionPage />
       ) : path === "/inventory/central-purchasing" ? (
         <CentralPurchasingPage />
+      ) : path === "/inventory/reports" ? (
+        <InventoryReportsPage />
       ) : path.startsWith("/inventory") ? (
         <InventoryCatalogPage />
       ) : (

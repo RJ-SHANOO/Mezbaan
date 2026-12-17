@@ -3,7 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   AuditTrailEntry,
   Branch,
+  ExpiringBatch,
+  FefoSuggestion,
   ForecastedReorderSuggestion,
+  InventoryBatch,
   InventoryItem,
   ItemParLevel,
   LowStockItem,
@@ -40,6 +43,13 @@ function ErrorNote({ error }: { error: unknown }): ReactElement | null {
  * live stock-on-hand and valuation, low-stock/reorder alerts, par-level
  * management, a manual stock-movement/transfer entry form, and the
  * per-item audit trail — all already built backend-only until now.
+ *
+ * P4-11: batch/expiry tracking and FEFO suggestions — the one documented UI
+ * gap ProductionPage.tsx's own comment left open, now closed here since it's
+ * fundamentally a stock-on-hand concern, not a production one. Receiving a
+ * batch itself still happens through PurchasingPage's goods-received form
+ * (which now asks for the expiry date a tracked item needs); this is read +
+ * suggest only, same "never mutates" shape as everything else on this page.
  */
 export function StockPage(): ReactElement {
   const session = useAuthStore((state) => state.session);
@@ -96,6 +106,36 @@ export function StockPage(): ReactElement {
     enabled: token !== null && branchId !== "",
   });
   const parLevelsQuery = useQuery({ queryKey: ["item-par-levels"], queryFn: () => apiRequest<ItemParLevel[]>("/item-par-levels", { token }), enabled: token !== null });
+
+  // --- Batch/expiry tracking and FEFO (P4-11) ---
+  const [expiringWithinDays, setExpiringWithinDays] = useState("7");
+  const expiringBatchesQuery = useQuery({
+    queryKey: ["expiring-batches", branchId, expiringWithinDays],
+    queryFn: () => apiRequest<ExpiringBatch[]>(`/expiring-batches?branchId=${branchId}&withinDays=${expiringWithinDays || 7}`, { token }),
+    enabled: token !== null && branchId !== "",
+  });
+
+  const [batchFilter, setBatchFilter] = useState({ storageLocationId: "", itemId: "" });
+  const batchesQuery = useQuery({
+    queryKey: ["inventory-batches", batchFilter],
+    queryFn: () =>
+      apiRequest<InventoryBatch[]>(
+        `/inventory-batches?${new URLSearchParams({ ...(batchFilter.storageLocationId ? { storageLocationId: batchFilter.storageLocationId } : {}), ...(batchFilter.itemId ? { itemId: batchFilter.itemId } : {}) }).toString()}`,
+        { token },
+      ),
+    enabled: token !== null && batchFilter.storageLocationId !== "",
+  });
+
+  const [fefoForm, setFefoForm] = useState({ storageLocationId: "", itemId: "", quantityNeeded: "" });
+  const [fefoResult, setFefoResult] = useState<FefoSuggestion | null>(null);
+  const fefoMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<FefoSuggestion>(
+        `/inventory-batches/fefo-suggestion?${new URLSearchParams({ storageLocationId: fefoForm.storageLocationId, itemId: fefoForm.itemId, quantityNeeded: fefoForm.quantityNeeded }).toString()}`,
+        { token },
+      ),
+    onSuccess: (result) => setFefoResult(result),
+  });
 
   // --- Record a stock movement ---
   const [movementForm, setMovementForm] = useState({ storageLocationId: "", itemId: "", movementType: "adjustment" as MovementType, quantityDelta: "", unitCostMinor: "", note: "" });
@@ -529,6 +569,172 @@ export function StockPage(): ReactElement {
             </tbody>
           </table>
           {parLevelsQuery.isSuccess && parLevelsQuery.data.length === 0 && <p className="py-4 text-sm text-slate-500">No par levels configured yet — set one above to start getting reorder suggestions.</p>}
+        </Card>
+
+        <Card title="Expiring batches">
+          <div className="mb-3 flex flex-wrap items-end gap-3">
+            <label className="space-y-1">
+              <span className="block text-sm font-medium text-slate-700">Within days</span>
+              <input value={expiringWithinDays} onChange={(e) => setExpiringWithinDays(e.target.value)} type="number" min="0" className={`${inputClass} w-24`} />
+            </label>
+          </div>
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                <th className="py-2 pr-4">Item</th>
+                <th className="py-2 pr-4">Location</th>
+                <th className="py-2 pr-4">Batch #</th>
+                <th className="py-2 pr-4">Expiry date</th>
+                <th className="py-2 pr-4">Days left</th>
+                <th className="py-2 pr-4">Remaining qty</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(expiringBatchesQuery.data ?? []).map((batch) => (
+                <tr key={batch.id}>
+                  <td className="py-2 pr-4 font-medium text-slate-900">{itemName(batch.itemId)}</td>
+                  <td className="py-2 pr-4 text-slate-600">{locationName(batch.storageLocationId)}</td>
+                  <td className="py-2 pr-4 text-slate-600">{batch.batchNumber ?? "—"}</td>
+                  <td className="py-2 pr-4 text-slate-600">{batch.expiryDate ?? "—"}</td>
+                  <td className={`py-2 pr-4 tabular-nums font-medium ${batch.daysUntilExpiry <= 1 ? "text-brand-red" : "text-brand-amber"}`}>{batch.daysUntilExpiry}</td>
+                  <td className="py-2 pr-4 tabular-nums text-slate-600">{batch.remainingQuantity}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {expiringBatchesQuery.isSuccess && expiringBatchesQuery.data.length === 0 && (
+            <p className="py-4 text-sm text-slate-500">Nothing tracked for expiry is expiring within that window.</p>
+          )}
+        </Card>
+
+        <Card title="Batches (by location)">
+          <div className="mb-3 flex flex-wrap items-end gap-3">
+            <label className="space-y-1">
+              <span className="block text-sm font-medium text-slate-700">Location</span>
+              <select value={batchFilter.storageLocationId} onChange={(e) => setBatchFilter({ ...batchFilter, storageLocationId: e.target.value })} className={inputClass}>
+                <option value="">Select…</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="block text-sm font-medium text-slate-700">Item (optional)</span>
+              <select value={batchFilter.itemId} onChange={(e) => setBatchFilter({ ...batchFilter, itemId: e.target.value })} className={inputClass}>
+                <option value="">All items</option>
+                {items
+                  .filter((i) => i.tracksExpiry)
+                  .map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                <th className="py-2 pr-4">Item</th>
+                <th className="py-2 pr-4">Batch #</th>
+                <th className="py-2 pr-4">Expiry date</th>
+                <th className="py-2 pr-4">Received</th>
+                <th className="py-2 pr-4">Remaining</th>
+                <th className="py-2 pr-4">Unit cost</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(batchesQuery.data ?? []).map((batch) => (
+                <tr key={batch.id}>
+                  <td className="py-2 pr-4 font-medium text-slate-900">{itemName(batch.itemId)}</td>
+                  <td className="py-2 pr-4 text-slate-600">{batch.batchNumber ?? "—"}</td>
+                  <td className="py-2 pr-4 text-slate-600">{batch.expiryDate ?? "—"}</td>
+                  <td className="py-2 pr-4 tabular-nums text-slate-600">{batch.receivedQuantity}</td>
+                  <td className="py-2 pr-4 tabular-nums text-slate-600">{batch.remainingQuantity}</td>
+                  <td className="py-2 pr-4 tabular-nums text-slate-600">{batch.unitCostMinor ? formatMoney(batch.unitCostMinor, batch.currency ?? currency) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {batchFilter.storageLocationId === "" && <p className="py-4 text-sm text-slate-500">Pick a location above to see its tracked batches.</p>}
+          {batchFilter.storageLocationId !== "" && batchesQuery.isSuccess && batchesQuery.data.length === 0 && (
+            <p className="py-4 text-sm text-slate-500">No tracked batches on hand at this location.</p>
+          )}
+
+          <div className="mt-6 border-t border-slate-100 pt-4">
+            <p className="mb-2 text-sm font-semibold text-slate-700">FEFO consumption suggestion</p>
+            <p className="mb-3 text-xs text-slate-500">Which batches a consumption of this quantity would draw from, earliest expiry first — informational only, it never moves any stock itself.</p>
+            <form
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                setFefoResult(null);
+                fefoMutation.mutate();
+              }}
+              className="flex flex-wrap items-end gap-3"
+            >
+              <label className="space-y-1">
+                <span className="block text-sm font-medium text-slate-700">Location</span>
+                <select value={fefoForm.storageLocationId} onChange={(e) => setFefoForm({ ...fefoForm, storageLocationId: e.target.value })} required className={inputClass}>
+                  <option value="">Select…</option>
+                  {locations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="block text-sm font-medium text-slate-700">Item</span>
+                <select value={fefoForm.itemId} onChange={(e) => setFefoForm({ ...fefoForm, itemId: e.target.value })} required className={inputClass}>
+                  <option value="">Select…</option>
+                  {items
+                    .filter((i) => i.tracksExpiry)
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="block text-sm font-medium text-slate-700">Quantity needed</span>
+                <input value={fefoForm.quantityNeeded} onChange={(e) => setFefoForm({ ...fefoForm, quantityNeeded: e.target.value })} type="number" step="any" required className={`${inputClass} w-28`} />
+              </label>
+              <button type="submit" disabled={fefoMutation.isPending} className={primaryButtonClass}>
+                {fefoMutation.isPending ? "Checking…" : "Suggest"}
+              </button>
+            </form>
+            <ErrorNote error={fefoMutation.error} />
+
+            {fefoResult && (
+              <div className="mt-4">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                      <th className="py-2 pr-4">Batch #</th>
+                      <th className="py-2 pr-4">Expiry date</th>
+                      <th className="py-2 pr-4">Quantity to take</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {fefoResult.allocations.map((a) => (
+                      <tr key={a.batchId}>
+                        <td className="py-2 pr-4 text-slate-600">{a.batchNumber ?? "—"}</td>
+                        <td className="py-2 pr-4 text-slate-600">{a.expiryDate ?? "—"}</td>
+                        <td className="py-2 pr-4 tabular-nums text-slate-600">{a.quantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {fefoResult.allocations.length === 0 && <p className="py-2 text-sm text-slate-500">No tracked batches on hand to draw from.</p>}
+                {fefoResult.shortfall > 0 && (
+                  <p className="mt-2 text-sm text-brand-amber">Tracked batches only cover {fefoResult.quantityNeeded - fefoResult.shortfall} of {fefoResult.quantityNeeded} — {fefoResult.shortfall} short.</p>
+                )}
+              </div>
+            )}
+          </div>
         </Card>
       </div>
     </AppShell>

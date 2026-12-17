@@ -601,6 +601,8 @@ New `stock_ledger` — append-only (rule 4; UPDATE/DELETE revoked in app-role.ts
 
 New `negative_stock_flags` (rule 12: "Offline stock may go negative. Record and flag it, and never block a sale because of it.") — `StockLedgerService.recordMovementInTx` checks the resulting quantity after every write and calls `NegativeStockFlagsService.create` in the same transaction when it's gone below zero, generic across every movement type (not sale-specific, despite the rule's own wording). `review` is the screen's real action — a flag is never deleted, only marked reviewed (and never twice), staying visible in history filtered by `reviewed`. New `negative-stock-flags.controller.ts` for the review screen to call.
 
+**Follow-up (2026-12-17)**: the actual review *screen* this task names never got built — `negative-stock-flags.controller.ts` existed with nothing in `apps/web` ever calling it. Added a `NegativeStockFlagsSection` to `StockControlPage.tsx` (branch picker, open/reviewed toggle, per-flag "Mark reviewed" button) — fits alongside P3-26/27/28's own stock-counts/wastage sections on the same screen rather than a seventh inventory sub-nav tab for one small list.
+
 ### P3-13
 
 Recipes per product/variant: `recipes` (exactly-one-owner CHECK, same convention as `order_items.ts`/`price_list_items.ts`) + `recipe_items` (itemId/quantity/unitId/yieldPercent, CHECK quantity > 0 and 0 < yieldPercent <= 100). `RecipesService.createOrReplace` is the only write — a recipe has at most one set of lines at a time, full replace rather than per-line CRUD. Deliberately not versioned/immutable the way `price_lists.ts` is — P3-19 is the task that actually needs that, building it here would be guessing at requirements it hadn't specified yet.
@@ -690,6 +692,8 @@ New `approved` status on `stock_counts` + `ManagerPinService`-gated `approve()` 
 ### P3-33
 
 `InventoryReportsService.getWastageReport`/`getPurchaseReport`/`getSupplierActivityReport` — the three the task names. Wastage groups `wastage_entries` by reason code; purchases groups `goods_received_notes` by supplier; supplier activity is the one with no direct table of its own — it's purchased value (from goods-received-notes) and returned quantity (from P3-24's purchase returns) joined by `supplierId`, since there's no single "supplier activity" table to read from directly.
+
+**Follow-up (2026-12-17)**: all five reports across P3-31/P3-32/P3-33 stayed API-only until now — only stock valuation ever got surfaced in the admin UI (inline in `StockPage.tsx`, P4-14's own work). New `InventoryReportsPage.tsx` (routed at `/inventory/reports`, a new InventorySubNav tab) — food-cost variance as stat cards, stock movement/wastage/purchases/supplier-activity as tables, a shared branch + date-range-preset picker (7d/30d/90d, same shape `DashboardPage.tsx` already established) and a separate supplier picker for the one report scoped by supplier rather than branch.
 
 ### P3-34
 
@@ -895,6 +899,12 @@ Wired into all three named call sites:
 - **`VoidsService`'s wastage disposition** (P3-18): the per-ingredient loop's `recordMovementInTx` call became a `consumeStockWithFefo` call. Refund's own `return_to_stock` (an increase) and `wastage` (a no-op — the sale deduction already reflects the loss) legs needed no change at all, since FEFO is a consumption-ordering concern and neither leg consumes anything.
 
 New DI wiring only — no schema change, no new migration: `InventoryBatchesService` added to `production.module.ts`, `orders.module.ts` (for `VoidsService`) and `apps/worker/app.module.ts` (for `SalesStockDeductionService`); `goods-received-notes.module.ts` already had it from P4-11 itself. `voids.service.test.ts`'s direct `new VoidsService(...)` instantiation updated for the new constructor param. `pnpm typecheck` clean across `@mezbaan/nest-core`, `@mezbaan/worker` and `@mezbaan/api-pos`; `pnpm lint` clean on every touched file. Not re-verified live against the dev database this round (same reasoning as the P3-15 follow-up above — the underlying `recordMovementInTx`/`suggestFefoConsumption` primitives this builds on were already verified live in this task's own original pass; this round only changes which callers reach them and how).
+
+**Follow-up (2026-12-17): the documented UI gap is closed, plus a real pre-existing bug it surfaced.** `ProductionPage.tsx`'s own comment had named batch/expiry tracking as a real backend feature with no UI; added it to `StockPage.tsx` instead (a stock-on-hand concern, not a production one) — an "Expiring batches" alert (branch-scoped, configurable `withinDays`), a "Batches" table scoped to a chosen location (`inventory-batches.controller.ts`'s own `list` takes no branch filter at all, only `storageLocationId`/`itemId` — so the UI requires picking a location first rather than risking an unscoped restaurant-wide list), and a FEFO-suggestion lookup (location + item + quantity → the same `suggestFefoConsumption` allocations this task's service already computed, read-only, never moving stock itself).
+
+Fixed a real, separate bug found while wiring this up: `PurchasingPage.tsx`'s goods-received form could never actually create a batch for a `tracksExpiry` item — it never collected an `expiryDate` at all, even though `GoodsReceivedNotesService` has required one for exactly this case since this task's original pass. The form now shows a required expiry-date field per line whenever that line's item tracks expiry, and the submit button is disabled until every such line has one.
+
+Named, not fixed: `CentralPurchasingPage.tsx`'s own goods-received flow (`central-goods-received-notes.service.ts`) never gained batch/expiry support at all — a `tracksExpiry` item received through central purchasing still takes the plain unbatched path with no validation. A real backend gap (not just a missing UI field), out of scope for a UI-only pass.
 
 ### P4-12
 

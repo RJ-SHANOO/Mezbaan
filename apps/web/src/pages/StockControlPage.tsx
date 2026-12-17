@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   Branch,
   InventoryItem,
+  NegativeStockFlag,
+  NegativeStockFlagPage,
   StockCount,
   StockCountSummaryPage,
   StockCountType,
@@ -453,11 +455,105 @@ function WastageSection({
   );
 }
 
+function NegativeStockFlagsSection({
+  token,
+  branches,
+  items,
+}: {
+  token: string | null;
+  branches: Branch[];
+  items: InventoryItem[];
+}): ReactElement {
+  const queryClient = useQueryClient();
+  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
+  const branchId = selectedBranchId ?? branches[0]?.id ?? "";
+  const [showReviewed, setShowReviewed] = useState(false);
+
+  const locationsQuery = useQuery({
+    queryKey: ["storage-locations", branchId],
+    queryFn: () => apiRequest<StorageLocation[]>(`/storage-locations?branchId=${branchId}`, { token }),
+    enabled: token !== null && branchId !== "",
+  });
+  const locations = locationsQuery.data ?? [];
+  const locationName = (id: string): string => locations.find((l) => l.id === id)?.name ?? id.slice(0, 8);
+  const itemName = (id: string): string => items.find((i) => i.id === id)?.name ?? id.slice(0, 8);
+
+  const flagsQuery = useQuery({
+    queryKey: ["negative-stock-flags", branchId, showReviewed],
+    queryFn: () => apiRequest<NegativeStockFlagPage>(`/negative-stock-flags?branchId=${branchId}&reviewed=${showReviewed}`, { token }),
+    enabled: token !== null && branchId !== "",
+  });
+
+  const reviewMutation = useMutation({
+    mutationFn: (flag: NegativeStockFlag) => apiRequest<NegativeStockFlag>(`/negative-stock-flags/${flag.id}/review`, { method: "POST", body: {}, token }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["negative-stock-flags", branchId] }),
+  });
+
+  return (
+    <Card
+      title="Negative stock flags"
+      action={
+        <label className="flex items-center gap-2 text-xs text-slate-600">
+          <input type="checkbox" checked={showReviewed} onChange={(e) => setShowReviewed(e.target.checked)} />
+          Show reviewed
+        </label>
+      }
+    >
+      {branches.length > 1 && (
+        <select value={branchId} onChange={(e) => setSelectedBranchId(e.target.value)} className={`${inputClass} mb-3`}>
+          {branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <p className="mb-3 text-xs text-slate-500">
+        An offline sale is always allowed to sell below zero stock (rule 12) — this flags every time it happened, so a manager can review it rather than it going unnoticed.
+      </p>
+      <table className="w-full text-left text-sm">
+        <thead>
+          <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+            <th className="py-2 pr-4">When</th>
+            <th className="py-2 pr-4">Item</th>
+            <th className="py-2 pr-4">Location</th>
+            <th className="py-2 pr-4">Quantity after</th>
+            <th className="py-2"></th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {(flagsQuery.data?.items ?? []).map((flag) => (
+            <tr key={flag.id}>
+              <td className="py-2 pr-4 text-slate-600">{new Date(flag.createdAt).toLocaleString()}</td>
+              <td className="py-2 pr-4 font-medium text-slate-900">{itemName(flag.itemId)}</td>
+              <td className="py-2 pr-4 text-slate-600">{locationName(flag.storageLocationId)}</td>
+              <td className="py-2 pr-4 tabular-nums text-brand-red">{flag.quantityAfter}</td>
+              <td className="py-2 text-right">
+                {flag.reviewedAt ? (
+                  <span className="text-xs text-slate-400">Reviewed</span>
+                ) : (
+                  <button type="button" onClick={() => reviewMutation.mutate(flag)} disabled={reviewMutation.isPending} className={secondaryButtonClass}>
+                    Mark reviewed
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {flagsQuery.isSuccess && flagsQuery.data.items.length === 0 && (
+        <p className="py-4 text-sm text-slate-500">{showReviewed ? "No reviewed flags yet." : "No open negative-stock flags for this branch."}</p>
+      )}
+    </Card>
+  );
+}
+
 /**
- * Stock control (P3-26/P3-27/P3-28): blind stock counts with manager-PIN
- * variance approval, and wastage entry with reason codes and an
- * own-authority cost limit. Backend-only since those tasks shipped; this is
- * the first real UI for any of it.
+ * Stock control (P3-12/P3-26/P3-27/P3-28): blind stock counts with
+ * manager-PIN variance approval, wastage entry with reason codes and an
+ * own-authority cost limit, and the negative-stock-flag review screen.
+ * Backend-only since those tasks shipped; this is the first real UI for any
+ * of it.
  */
 export function StockControlPage(): ReactElement {
   const session = useAuthStore((state) => state.session);
@@ -473,6 +569,7 @@ export function StockControlPage(): ReactElement {
       <div className="flex flex-col gap-6">
         <StockCountsSection token={token} branches={branchesQuery.data ?? []} users={usersQuery.data ?? []} items={itemsQuery.data ?? []} />
         <WastageSection token={token} branches={branchesQuery.data ?? []} items={itemsQuery.data ?? []} />
+        <NegativeStockFlagsSection token={token} branches={branchesQuery.data ?? []} items={itemsQuery.data ?? []} />
       </div>
     </AppShell>
   );
