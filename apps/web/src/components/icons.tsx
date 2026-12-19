@@ -180,3 +180,21 @@ export function GlobeIcon(props: SVGProps<SVGSVGElement>): ReactElement {
     </svg>
   );
 }
+
+export function MonitorIcon(props: SVGProps<SVGSVGElement>): ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect x="2.5" y="4" width="19" height="13" rx="1.5" />
+      <path d="M8 21h8M12 17v4" />
+    </svg>
+  );
+}
+
+export function KeyIcon(props: SVGProps<SVGSVGElement>): ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <circle cx="8" cy="15" r="4.2" />
+      <path d="M11 12l9-9M16 5l3 3M19.5 2.5l2 2" />
+    </svg>
+  );
+}

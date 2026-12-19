@@ -30,6 +30,7 @@ const InventoryReportsPage = lazy(() => import("./pages/InventoryReportsPage.js"
 const AcceptInvitePage = lazy(() => import("./pages/AcceptInvitePage.js").then((m) => ({ default: m.AcceptInvitePage })));
 const StaffPage = lazy(() => import("./pages/StaffPage.js").then((m) => ({ default: m.StaffPage })));
 const BranchesPage = lazy(() => import("./pages/BranchesPage.js").then((m) => ({ default: m.BranchesPage })));
+const DevicesPage = lazy(() => import("./pages/DevicesPage.js").then((m) => ({ default: m.DevicesPage })));
 const TablesPage = lazy(() => import("./pages/TablesPage.js").then((m) => ({ default: m.TablesPage })));
 const SuppliersPage = lazy(() => import("./pages/SuppliersPage.js").then((m) => ({ default: m.SuppliersPage })));
 const OrdersPage = lazy(() => import("./pages/OrdersPage.js").then((m) => ({ default: m.OrdersPage })));
@@ -128,6 +129,8 @@ export function App(): ReactElement {
         <ScheduledExportsPage />
       ) : path === "/branches" ? (
         <BranchesPage />
+      ) : path === "/devices" ? (
+        <DevicesPage />
       ) : path === "/tables" ? (
         <TablesPage />
       ) : path === "/suppliers" ? (

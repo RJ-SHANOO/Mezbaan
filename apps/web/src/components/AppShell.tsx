@@ -1,11 +1,12 @@
 import type { ReactElement, ReactNode } from "react";
 import { useAuthStore } from "../lib/auth-store.js";
 import { navigate, useRoute } from "../lib/router.js";
-import { BoxIcon, BuildingCountIcon, CartIcon, CheckCircleIcon, ClipboardListIcon, ClockIcon, DashboardIcon, DownloadIcon, GlobeIcon, LogoutIcon, MenuBookIcon, ReceiptIcon, StoreIcon, TableGridIcon, TruckIcon, UsersIcon } from "./icons.js";
+import { BoxIcon, BuildingCountIcon, CartIcon, CheckCircleIcon, ClipboardListIcon, ClockIcon, DashboardIcon, DownloadIcon, GlobeIcon, LogoutIcon, MenuBookIcon, MonitorIcon, ReceiptIcon, StoreIcon, TableGridIcon, TruckIcon, UsersIcon } from "./icons.js";
 
 const NAV_ITEMS = [
   { path: "/dashboard", label: "Dashboard", icon: DashboardIcon },
   { path: "/branches", label: "Branches", icon: StoreIcon },
+  { path: "/devices", label: "Devices", icon: MonitorIcon },
   { path: "/orders", label: "Orders", icon: ClipboardListIcon },
   { path: "/shifts", label: "Shifts & Cash", icon: CartIcon },
   { path: "/menu", label: "Menu", icon: MenuBookIcon },

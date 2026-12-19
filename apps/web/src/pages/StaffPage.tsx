@@ -6,7 +6,9 @@ import { useAuthStore } from "../lib/auth-store.js";
 import { AppShell } from "../components/AppShell.js";
 import { Card } from "../components/Card.js";
 import { StatCard } from "../components/StatCard.js";
-import { ClockIcon, MailIcon, UsersIcon } from "../components/icons.js";
+import { ClockIcon, KeyIcon, MailIcon, UsersIcon } from "../components/icons.js";
+
+const PIN_PATTERN = /^\d{4,6}$/;
 
 const INVITABLE_ROLES: InvitableRoleKey[] = ["owner", "branch_manager", "cashier", "kitchen_staff"];
 
@@ -47,6 +49,30 @@ export function StaffPage(): ReactElement {
         },
       },
     );
+  }
+
+  // Sets or replaces the signed-in user's own manager PIN (used later, online or
+  // offline, to approve a void/refund/over-limit discount at the terminal without
+  // logging that manager into it) — see ManagerPinController.setPin.
+  const [pin, setPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+  const [pinSaved, setPinSaved] = useState(false);
+  const pinMismatch = confirmPin.length > 0 && pin !== confirmPin;
+
+  const setPinMutation = useMutation({
+    mutationFn: (body: { pin: string }) => apiRequest<{ ok: true }>("/manager-pin", { method: "POST", body, token }),
+    onSuccess: () => {
+      setPin("");
+      setConfirmPin("");
+      setPinSaved(true);
+    },
+  });
+
+  function handleSetPin(event: FormEvent): void {
+    event.preventDefault();
+    setPinSaved(false);
+    if (pin !== confirmPin) return;
+    setPinMutation.mutate({ pin });
   }
 
   return (
@@ -112,6 +138,53 @@ export function StaffPage(): ReactElement {
           </p>
         )}
       </Card>
+
+      <div className="mt-6">
+        <Card title="Your manager PIN">
+        <p className="mb-3 text-sm text-slate-500">
+          Used to approve sensitive actions (voids, refunds, over-limit discounts) at a terminal without logging you in there — works online or offline
+          once synced.
+        </p>
+        <form onSubmit={handleSetPin} className="flex flex-wrap items-end gap-3">
+          <label className="space-y-1">
+            <span className="block text-sm font-medium text-slate-700">New PIN (4-6 digits)</span>
+            <input
+              type="password"
+              inputMode="numeric"
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              required
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-purple focus:outline-none focus:ring-1 focus:ring-brand-purple"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="block text-sm font-medium text-slate-700">Confirm PIN</span>
+            <input
+              type="password"
+              inputMode="numeric"
+              value={confirmPin}
+              onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              required
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-purple focus:outline-none focus:ring-1 focus:ring-brand-purple"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={setPinMutation.isPending || !PIN_PATTERN.test(pin) || pin !== confirmPin}
+            className="flex items-center gap-1.5 rounded-lg bg-brand-purple px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-purple-dark disabled:opacity-50"
+          >
+            <KeyIcon className="h-4 w-4" />
+            {setPinMutation.isPending ? "Saving…" : "Save PIN"}
+          </button>
+        </form>
+        {pin.length > 0 && !PIN_PATTERN.test(pin) && <p className="mt-2 text-sm text-brand-red">PIN must be 4-6 digits.</p>}
+        {pinMismatch && <p className="mt-2 text-sm text-brand-red">PINs don't match.</p>}
+        {setPinMutation.isError && (
+          <p className="mt-2 text-sm text-brand-red">{setPinMutation.error instanceof ApiError ? setPinMutation.error.message : "Couldn't save that PIN."}</p>
+        )}
+        {pinSaved && <p className="mt-2 text-sm text-brand-green">PIN saved.</p>}
+        </Card>
+      </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="Active staff">
